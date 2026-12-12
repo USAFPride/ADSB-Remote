@@ -68,6 +68,12 @@ VPN forwarding and VPN-based web management are separately
 controlled. Preserve the restricted-route and transport
 authorization policies.
 
+### Management and credential precautions
+
+Management uses local HTTP, not HTTPS. Use only a trusted private network or the protected per-device WPA2 setup AP; never expose management directly to the internet. HTTP itself does not encrypt credentials. The AES-GCM development vault prevents accidental plaintext disclosure but stores its encryption key in ordinary NVS and does not protect against physical flash extraction. Use test credentials until hardware-backed storage and migration are validated. Saved secrets are not returned by the configuration interface. Obtain the setup AP credential locally via UART as described in [Production acceptance](PRODUCTION_ACCEPTANCE.md); never publish it in logs.
+
+WireGuard configuration changes apply after reboot. VPN-capable builds fail closed: they never fall back to plaintext LAN Beast forwarding, including when VPN is disabled. Disabling VPN can interrupt remote management. LAN builds are intended only for trusted private networks.
+
 ## Operational verification
 
 Confirm:

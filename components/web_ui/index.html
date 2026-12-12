@@ -94,7 +94,7 @@ footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!import
 <div id="scanWifiResults" class="panel" hidden></div>
 <p id="connectWifiStatus" class="small" role="status"></p>
 </div>
-<div class="notice">Local HTTP only. Use a trusted network or the open ADSBin AP (no link encryption). Test vault encryption protects stored values from accidental plaintext disclosure; its key is not hardware-protected. Do not use real production credentials during this test.</div>
+
 <div class="row">
 <div><label for="ssid">Wi-Fi SSID</label><input id="ssid" autocomplete="off" placeholder="Remote-site Wi-Fi"></div>
 <div><label for="wifiPass">Wi-Fi password</label><input id="wifiPass" type="text" autocomplete="off" spellcheck="false" placeholder="Enter Wi-Fi password (8–63 chars)"><p id="wifiPassState" class="small">Checking password setting…</p></div>
@@ -109,7 +109,7 @@ footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!import
 <div id="wireguardConfig"><h2 style="margin-top:20px">WireGuard client</h2>
 <p id="wgRuntimeStatus" class="small" role="status">Waiting for VPN status…</p>
 <label style="display:flex;align-items:center;gap:10px;width:fit-content"><input type="checkbox" id="wgEnable" style="width:auto;padding:0;margin:0;flex:none" disabled> Enable WireGuard on next boot</label>
-<div class="notice">Credentials are stored in the development vault and never displayed after saving. VPN changes apply after reboot. VPN-capable test firmware never forwards Beast traffic over plaintext Wi-Fi, even when VPN is disabled.</div>
+<p class="small">VPN changes apply after reboot.</p>
 <div class="row">
 <div><label for="wgPriv">Client private key</label><input id="wgPriv" type="password" autocomplete="off" placeholder="Base64 private key; blank keeps saved key"></div>
 <div><label for="wgPsk">Preshared key (optional)</label><input id="wgPsk" type="password" autocomplete="off" placeholder="Blank keeps saved key"></div><div><label for="wgPub">Server public key</label><input id="wgPub" type="password" autocomplete="off" placeholder="Base64 server public key"></div>
@@ -140,14 +140,13 @@ footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!import
 <div class="actions"><button id="saveBeast" class="primary" type="button">Save settings</button><button id="beastToggle" class="primary" type="button" disabled>Enable forwarding</button></div>
 <p id="networkSaveNotice" class="small" role="status"></p>
 <p id="beastState" class="small">Forwarding is disabled.</p>
-<p class="small">Trusted LAN bench test only. Saving a complete destination automatically enables forwarding unless manually disabled. This transmits validated aircraft frames to the saved Beast TCP destination. Forwarding uses the configured destination and the receiver's current output format.</p>
+<p class="small">Saving a complete destination automatically enables forwarding unless manually disabled. Validated aircraft frames are sent to the configured Beast TCP destination.</p>
 </div>
 <div class="panel"><h2>MLAT</h2>
-<p id="receiverMlat" class="small">Unknown — waiting for receiver status.</p>
-<p id="mlatStatus" class="small" role="status">Remote synchronization unknown.</p>
+<p id="receiverMlat" class="small" role="status">Sync unknown</p>
 <div class="actions"><button id="mlatToggle" class="primary" type="button" disabled>Enable / Disable MLAT</button></div>
 <p id="mlatSaveNotice" class="small" role="status"></p>
-<div><label for="mlatFbPort">MLAT feedback port (blank disables)</label><input id="mlatFbPort" type="number" min="1" max="65535" placeholder="Enter 30016 to enable"></div>
+<div><label for="mlatFbPort">MLAT feedback port (blank disables status feedback)</label><input id="mlatFbPort" type="number" min="1" max="65535" placeholder="Enter 30016 to enable"></div>
 <div><label for="mlatFbToken">Feedback token (64 lowercase hex characters)</label><input id="mlatFbToken" type="password" autocomplete="off" placeholder="Blank keeps saved token"></div>
 <button id="mlatFbSave" type="button">Save feedback settings</button><p id="mlatFbNotice" class="small" role="status"></p>
 <p class="small">Controls sample-derived timestamps in Beast output, without stopping ADS-B reception or forwarding. Remote synchronization requires explicit feedback from the feeder.</p></div>
@@ -465,8 +464,7 @@ async function loadSettings(){
   $('wifiPass').type=wifiPasswordSaved?'text':'password';
   $('wifiPass').value=wifiPasswordSaved?wifiPasswordMask:'';
   $('wifiPass').placeholder='Wi-Fi password (8–63 chars)';
-  $('wifiPassState').textContent=(config.wifi_password_configured?'Password saved; select field to replace. ':'No saved password. ')+
-    'Stored in development vault; use test credentials only.';
+  $('wifiPassState').textContent=config.wifi_password_configured?'Password saved; select field to replace.':'No saved password.';
   $('wgEnable').checked=config.wg_enabled==='1';
   displayWgKey('wgPub',!!config.wg_public_configured);
   displayWgKey('wgPriv',!!config.wg_private_configured);
@@ -518,7 +516,7 @@ $('saveWireGuard').addEventListener('click',async()=>{
  if(pub)payload.wg_public=pub;
  if(key)payload.wg_private=key;
  if(psk)payload.wg_psk=psk;
- if((key||psk)&&!confirm('Store test WireGuard credentials in the reversible development vault over local HTTP?'))return;
+
  payload.wg_enabled=$('wgEnable').checked?'1':'0';
  if(await saveSettings(payload,'wireguardSaveNotice','WireGuard settings saved. Reboot required; disabling VPN will stop remote access.')){$('wgPriv').value='';$('wgPsk').value='';$('wgPub').value='';await loadSettings();}
 });
@@ -861,8 +859,9 @@ function renderMlatControl(){
  const labels={synchronized:'Synchronized',synchronizing:'Synchronizing',disconnected:'Disconnected',disabled:'Disabled',unknown:'Sync unknown'};
  const label=labels[state]||labels.unknown;
  $('receiverMlat').textContent=label;
+ if(typeof mlatEnabled==='boolean'&&!mlatSaving)$('mlatSaveNotice').textContent='';
  serviceStatus('dashboardMlat',state==='synchronized'?'good':state==='disconnected'?'bad':state==='disabled'?'muted':'warn',label);
- $('mlatStatus').textContent=mlatEnabled===true?'Enabled — '+label:mlatEnabled===false?(!mlatConfigured?'Save Beast destination, antenna coordinates and elevation first.':'Disabled — no MLAT timestamps sent.'):'Unknown — status unavailable.';
+
 }
 $('mlatToggle').addEventListener('click',async()=>{
  if(mlatSaving||!mlatSupported||!mlatConfigured||typeof mlatEnabled!=='boolean')return;
@@ -876,7 +875,7 @@ $('mlatToggle').addEventListener('click',async()=>{
   const d=await r.json();
   if(d.saved!==true||d.enabled!==target)throw Error('Unexpected response');
   mlatSync='unknown';mlatEnabled=d.enabled;
-  $('mlatSaveNotice').textContent=target?'MLAT enabled. Waiting for remote synchronization.':'MLAT disabled. ADS-B forwarding continues.';
+
  }catch(e){
   mlatEnabled=null;
   $('mlatSaveNotice').textContent='Unable to confirm change: '+e.message;
