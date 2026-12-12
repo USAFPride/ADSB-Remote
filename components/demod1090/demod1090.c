@@ -380,7 +380,9 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
     uint32_t fractional_budget=shift?0u:n/1024u;
 #endif
     uint32_t repair_budget = (n / 128u) >> shift;
+#if ADSBIN_SHADOW_RECOVERY
     uint32_t shadow_budget=shift?0u:n/1024u;
+#endif
     uint32_t weak_budget = (n / 128u) >> shift;
 #if ADSBIN_DF11_WEAK_RETRY
     uint32_t df11_budget=shift?0u:n/512u;
@@ -809,6 +811,7 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
         }
 #endif
         if (!valid) {
+#if ADSBIN_SHADOW_RECOVERY
             if(have_syndrome && unknown_icao && rate_hz==2000000u && frame_mean>=1275u && !recovery_pressure){
                 unsigned df=initial_df;
                 if(df==0u||df==4u||df==5u||df==16u||df==20u||df==21u){
@@ -828,6 +831,7 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
                     }
                 }
             }
+#endif
             if (failure == 1u) ++local_incomplete;
             else if (failure == 2u) ++local_unsupported;
             else {

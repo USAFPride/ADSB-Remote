@@ -83,6 +83,9 @@ bool demod1090_core_split_preamble(const uint16_t *m, uint32_t n,
 #endif
 bool demod1090_core_fractional_slice(const uint16_t *m,uint32_t n,uint32_t start,
     unsigned bits,bool late,uint8_t *data);
+#ifndef ADSBIN_SHADOW_RECOVERY
+#define ADSBIN_SHADOW_RECOVERY 0
+#endif
 #ifndef ADSBIN_AP_WEAK_RECOVERY
 #define ADSBIN_AP_WEAK_RECOVERY 0
 #endif
