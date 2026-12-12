@@ -419,6 +419,8 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
                 m[j]>m[j+4u] && m[j+1u]>m[j+4u] && n-j>=240u &&
                 (uint32_t)m[j]+m[j+1u] > 3u*(uint32_t)m[j+4u]+1024u &&
                 (uint32_t)m[j+2u]+m[j+3u] > 3u*(uint32_t)m[j+5u]+1024u &&
+                (uint32_t)m[j+7u]+m[j+8u] >= 3u*(uint32_t)m[j+4u]+1024u &&
+                (uint32_t)m[j+9u]+m[j+10u] >= 3u*(uint32_t)m[j+4u]+1024u &&
                 demod1090_core_split_preamble(m,n,j,&score,&level)) {
                 --split_budget;
                 ++local_split;
@@ -758,7 +760,8 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
 #endif
 #if ADSBIN_FRACTIONAL_RETRY
         if(!valid && have_syndrome && rate_hz==2000000u && fractional_budget &&
-           (initial_df==11u||initial_df==17u) && frame_mean>=768u && score>=64u){
+           (initial_df==11u||initial_df==17u) && frame_mean>=768u && score>=64u &&
+           modes_icao_known(&icao_cache,((uint32_t)data[1]<<16)|((uint32_t)data[2]<<8)|data[3],rx_us)){
             --fractional_budget;
             uint8_t candidate[14];
             for(unsigned dir=0;dir<2u&&!valid;++dir){

@@ -79,7 +79,7 @@ bool demod1090_core_split_preamble(const uint16_t *m, uint32_t n,
 #define ADSBIN_DF11_WEAK_RETRY 1
 #endif
 #ifndef ADSBIN_FRACTIONAL_RETRY
-#define ADSBIN_FRACTIONAL_RETRY 0
+#define ADSBIN_FRACTIONAL_RETRY 1
 #endif
 bool demod1090_core_fractional_slice(const uint16_t *m,uint32_t n,uint32_t start,
     unsigned bits,bool late,uint8_t *data);
