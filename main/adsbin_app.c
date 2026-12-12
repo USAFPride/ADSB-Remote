@@ -116,12 +116,18 @@ static void rf_diag_task(void *arg)
     static demod1090_stats_t prev_demod;
     int64_t previous_us = 0;
     for (;;) {
+        int64_t sleep_start=esp_timer_get_time();
         vTaskDelay(pdMS_TO_TICKS(10000));
+        int64_t woke=esp_timer_get_time();
         usb_rtlsdr_stats_t u = {0};
         static demod1090_stats_t d;
         if (usb_rtlsdr_get_stats(&u) != ESP_OK) continue;
+        int64_t usb_done=esp_timer_get_time();
         demod1090_get_stats(&d);
         int64_t now_us = esp_timer_get_time();
+        if(woke-sleep_start>10500000LL || now_us-woke>100000LL)
+            ESP_LOGW("diag_timing","sleep_us=%lld usb_snapshot_us=%lld dsp_snapshot_us=%lld",
+                (long long)(woke-sleep_start),(long long)(usb_done-woke),(long long)(now_us-usb_done));
         if (!previous_us || now_us <= previous_us ||
             d.frames_validated < prev_demod.frames_validated ||
             u.total_bytes < prev_usb.total_bytes) {
@@ -198,6 +204,9 @@ static void rf_diag_task(void *arg)
             RF_DELTA(advanced_recovered),RF_DELTA(split_candidates),RF_DELTA(split_recovered),
             RF_DELTA(candidates_unknown_icao),RF_DELTA(header_recovered),RF_DELTA(df11_direct),
             RF_DELTA(noise_recovery_skipped));
+        ESP_LOGI("recovery_diag","fractional_attempted=%llu fractional_recovered=%llu ap_attempted=%llu ap_recovered=%llu",
+            RF_DELTA(fractional_attempted),RF_DELTA(fractional_recovered),
+            RF_DELTA(ap_weak_attempted),RF_DELTA(ap_weak_recovered));
         ESP_LOGI("demod1090","CONTRAST window: bins=0-255/256-767/768-1274/1275+ valid=%llu/%llu/%llu/%llu rejected=%llu/%llu/%llu/%llu",
             RF_DELTA(frame_contrast_valid[0]),RF_DELTA(frame_contrast_valid[1]),
             RF_DELTA(frame_contrast_valid[2]),RF_DELTA(frame_contrast_valid[3]),

@@ -71,6 +71,9 @@ int main(int argc,char **argv)
         (unsigned long long)s_ctx.stats.validated_df[20],
         (unsigned long long)s_ctx.stats.validated_df[21],
         (unsigned long long)s_ctx.stats.noise_recovery_skipped);
+    printf("fractional_attempted=%llu fractional_recovered=%llu ap_attempted=%llu ap_recovered=%llu\n",
+        (unsigned long long)s_ctx.stats.fractional_attempted,(unsigned long long)s_ctx.stats.fractional_recovered,
+        (unsigned long long)s_ctx.stats.ap_weak_attempted,(unsigned long long)s_ctx.stats.ap_weak_recovered);
     return 0;
 }
 """

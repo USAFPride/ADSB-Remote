@@ -348,6 +348,8 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
     uint64_t local_unknown_icao = 0;
     uint64_t local_validated = 0;
     uint64_t local_phase_recovered = 0;
+    uint64_t local_fractional_attempted=0,local_fractional_recovered=0;
+    uint64_t local_ap_weak_attempted=0,local_ap_weak_recovered=0;
     uint64_t local_crc_recovered = 0;
     uint64_t local_reference_preambles = 0;
     uint64_t local_reference_valid = 0;
@@ -603,6 +605,7 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
            frame_len==14u && (initial_df==20u||initial_df==21u) &&
            !recovery_pressure && repair_budget && frame_mean>=1275u){
             --repair_budget;
+            ++local_ap_weak_attempted;
             uint32_t weakest=UINT32_MAX;
             unsigned bit=5u;
             for(unsigned k=5u;k<112u;++k){
@@ -612,7 +615,7 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
             }
             if(weakest<256u && weakest*4u<=level &&
                modes_transport_repair_ap_weak(&icao_cache,data,14u,bit,rx_us)){
-                valid=true;++local_crc_recovered;
+                valid=true;++local_crc_recovered;++local_ap_weak_recovered;
             }
         }
 #endif
@@ -763,13 +766,14 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
            (initial_df==11u||initial_df==17u) && frame_mean>=768u && score>=64u &&
            modes_icao_known(&icao_cache,((uint32_t)data[1]<<16)|((uint32_t)data[2]<<8)|data[3],rx_us)){
             --fractional_budget;
+            ++local_fractional_attempted;
             uint8_t candidate[14];
             for(unsigned dir=0;dir<2u&&!valid;++dir){
                 if(!demod1090_core_fractional_slice(m,n,j,frame_len*8u,dir!=0,candidate))continue;
                 uint32_t addr=((uint32_t)candidate[1]<<16)|((uint32_t)candidate[2]<<8)|candidate[3],crc;
                 if((candidate[0]>>3)==initial_df && modes_icao_known(&icao_cache,addr,rx_us) &&
                    adsbin_modes_crc_syndrome(candidate,frame_len,&crc)&&crc==0u){
-                    memcpy(data,candidate,frame_len);valid=true;++local_phase_recovered;
+                    memcpy(data,candidate,frame_len);valid=true;++local_phase_recovered;++local_fractional_recovered;
                 }
             }
         }
@@ -870,6 +874,10 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
         s_ctx.stats.candidates_unknown_icao += local_unknown_icao;
         s_ctx.stats.frames_validated += local_validated;
         s_ctx.stats.phase_recovered += local_phase_recovered;
+        s_ctx.stats.fractional_attempted+=local_fractional_attempted;
+        s_ctx.stats.fractional_recovered+=local_fractional_recovered;
+        s_ctx.stats.ap_weak_attempted+=local_ap_weak_attempted;
+        s_ctx.stats.ap_weak_recovered+=local_ap_weak_recovered;
         s_ctx.stats.crc_recovered += local_crc_recovered;
         s_ctx.stats.reference_preambles += local_reference_preambles;
         s_ctx.stats.reference_valid += local_reference_valid;
