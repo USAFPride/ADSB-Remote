@@ -52,6 +52,8 @@ static struct {
         uint64_t fractional_recovered;
         uint64_t ap_weak_attempted;
         uint64_t ap_weak_recovered;
+        uint64_t ap_shadow_matches;
+        uint64_t icao_shadow_matches;
         uint64_t phase_recovered;
         uint64_t crc_recovered;
         uint64_t reference_preambles;
@@ -913,6 +915,30 @@ int main(void)
             memcmp(frac_bytes,fixture,14)==0,"Fractional early clean payload");
     require(!demod1090_core_fractional_slice(m,320,80,112,true,frac_bytes),
             "Fractional bounds");
+    uint32_t slice_rng=1090u;
+    for(unsigned iter=0;iter<2000u;++iter){
+        for(unsigned k=0;k<320u;++k){
+            slice_rng=slice_rng*1664525u+1013904223u;m[k]=(uint16_t)(slice_rng>>16);
+        }
+        unsigned start=iter%17u,bits=iter%113u,limit=16u+start+(iter%225u);
+        uint8_t actual[14],expected[14]={0};
+        uint32_t sum=0,want_sum=0;
+        unsigned available=(limit-start-16u)/2u;
+        unsigned want=bits<available?bits:available;
+        for(unsigned k=0;k<want;++k){
+            int delta=(int)m[start+16u+2u*k]-m[start+17u+2u*k];
+            if(delta>0)expected[k>>3]|=(uint8_t)(1u<<(7u-(k&7u)));
+            want_sum+=(uint32_t)(delta<0?-delta:delta);
+        }
+        require(demod1090_core_slice_quality(m,limit,start,bits,actual,&sum)==(int)want &&
+            sum==want_sum && memcmp(actual,expected,14u)==0,"Unrolled PPM equivalence");
+    }
+    static modes_icao_cache_t shadow_cache;
+    modes_icao_learn(&shadow_cache,0xABC123u,1000);
+    require(modes_icao_known_for(&shadow_cache,0xABC123u,60001000LL,120000000LL),
+        "Extended shadow trust detects expired baseline address");
+    require(!modes_icao_known_for(&shadow_cache,0xABC123u,120001000LL,120000000LL),
+        "Extended shadow trust expires");
     puts("Scanner regression: PASS");
 
     return 0;

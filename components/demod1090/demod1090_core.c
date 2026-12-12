@@ -224,13 +224,17 @@ int demod1090_core_slice_quality(const uint16_t *m,uint32_t n,uint32_t start,
     const uint16_t *p=m+start+16u;
     unsigned k=0;
     for(;k+8u<=bits;k+=8u){
-        unsigned byte=0;
-        for(unsigned b=0;b<8u;++b,p+=2){
-            int delta=(int)p[0]-(int)p[1];
-            byte=(byte<<1)|(unsigned)(delta>0);
-            total+=(uint32_t)(delta<0?-delta:delta);
-        }
-        data[k>>3]=(uint8_t)byte;
+        int d0=(int)p[0]-p[1],d1=(int)p[2]-p[3];
+        int d2=(int)p[4]-p[5],d3=(int)p[6]-p[7];
+        int d4=(int)p[8]-p[9],d5=(int)p[10]-p[11];
+        int d6=(int)p[12]-p[13],d7=(int)p[14]-p[15];
+        data[k>>3]=(uint8_t)(((unsigned)(d0>0)<<7)|((unsigned)(d1>0)<<6)|
+            ((unsigned)(d2>0)<<5)|((unsigned)(d3>0)<<4)|
+            ((unsigned)(d4>0)<<3)|((unsigned)(d5>0)<<2)|
+            ((unsigned)(d6>0)<<1)|(unsigned)(d7>0));
+        total+=(uint32_t)((d0<0?-d0:d0)+(d1<0?-d1:d1)+(d2<0?-d2:d2)+(d3<0?-d3:d3)+
+            (d4<0?-d4:d4)+(d5<0?-d5:d5)+(d6<0?-d6:d6)+(d7<0?-d7:d7));
+        p+=16u;
     }
     for(;k<bits;++k,p+=2){
         int delta=(int)p[0]-(int)p[1];

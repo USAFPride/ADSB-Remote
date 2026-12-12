@@ -15,6 +15,8 @@
 #ifndef MODES_ICAO_TTL_US
 #define MODES_ICAO_TTL_US 60000000LL
 #endif
+#define MODES_ICAO_SHADOW_TTL_US 120000000LL
+#define MODES_ICAO_RETENTION_US ((MODES_ICAO_TTL_US>MODES_ICAO_SHADOW_TTL_US)?MODES_ICAO_TTL_US:MODES_ICAO_SHADOW_TTL_US)
 
 typedef struct {
     int64_t seen_us;
@@ -49,7 +51,7 @@ static inline void modes_icao_learn(
         modes_icao_entry_t *e=&cache->entries[k];
         if(e->address==address){victim=k;break;}
         if(!e->address || e->seen_us>now_us ||
-           now_us-e->seen_us>=MODES_ICAO_TTL_US){
+           now_us-e->seen_us>=MODES_ICAO_RETENTION_US){
             if(!available){victim=k;available=true;}
         }else if(!available && e->seen_us<cache->entries[victim].seen_us)
             victim=k;
@@ -58,10 +60,10 @@ static inline void modes_icao_learn(
     cache->entries[victim].seen_us=now_us;
 }
 
-static inline bool modes_icao_known(
+static inline bool modes_icao_known_for(
     const modes_icao_cache_t *cache,
     uint32_t address,
-    int64_t now_us)
+    int64_t now_us,int64_t ttl_us)
 {
     if (!modes_icao_address_valid(address) || now_us < 0)
         return false;
@@ -70,9 +72,14 @@ static inline bool modes_icao_known(
     for(unsigned k=base;k<base+4u;++k){
         const modes_icao_entry_t *e=&cache->entries[k];
         if(e->address==address && e->seen_us>=0 && now_us>=e->seen_us &&
-           now_us-e->seen_us<MODES_ICAO_TTL_US)return true;
+           now_us-e->seen_us<ttl_us)return true;
     }
     return false;
+}
+
+static inline bool modes_icao_known(const modes_icao_cache_t *cache,uint32_t address,int64_t now_us)
+{
+    return modes_icao_known_for(cache,address,now_us,MODES_ICAO_TTL_US);
 }
 
 static inline unsigned modes_transport_length(uint8_t df)

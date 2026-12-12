@@ -74,6 +74,8 @@ int main(int argc,char **argv)
     printf("fractional_attempted=%llu fractional_recovered=%llu ap_attempted=%llu ap_recovered=%llu\n",
         (unsigned long long)s_ctx.stats.fractional_attempted,(unsigned long long)s_ctx.stats.fractional_recovered,
         (unsigned long long)s_ctx.stats.ap_weak_attempted,(unsigned long long)s_ctx.stats.ap_weak_recovered);
+    printf("ap_shadow_matches=%llu icao_extended_matches=%llu\n",
+        (unsigned long long)s_ctx.stats.ap_shadow_matches,(unsigned long long)s_ctx.stats.icao_shadow_matches);
     return 0;
 }
 """

@@ -55,6 +55,8 @@ typedef struct {
     uint64_t fractional_recovered;
     uint64_t ap_weak_attempted;
     uint64_t ap_weak_recovered;
+    uint64_t ap_shadow_matches;
+    uint64_t icao_shadow_matches;
     uint64_t phase_recovered;
     uint64_t crc_recovered;
     uint64_t reference_preambles;

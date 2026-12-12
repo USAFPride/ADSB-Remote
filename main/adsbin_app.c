@@ -207,6 +207,8 @@ static void rf_diag_task(void *arg)
         ESP_LOGI("recovery_diag","fractional_attempted=%llu fractional_recovered=%llu ap_attempted=%llu ap_recovered=%llu",
             RF_DELTA(fractional_attempted),RF_DELTA(fractional_recovered),
             RF_DELTA(ap_weak_attempted),RF_DELTA(ap_weak_recovered));
+        ESP_LOGI("shadow_diag","ap_matches=%llu icao_extended_matches=%llu",
+            RF_DELTA(ap_shadow_matches),RF_DELTA(icao_shadow_matches));
         ESP_LOGI("demod1090","CONTRAST window: bins=0-255/256-767/768-1274/1275+ valid=%llu/%llu/%llu/%llu rejected=%llu/%llu/%llu/%llu",
             RF_DELTA(frame_contrast_valid[0]),RF_DELTA(frame_contrast_valid[1]),
             RF_DELTA(frame_contrast_valid[2]),RF_DELTA(frame_contrast_valid[3]),
