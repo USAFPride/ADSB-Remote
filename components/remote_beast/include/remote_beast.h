@@ -19,6 +19,16 @@ typedef struct {
     uint32_t discarded_offline;
     uint32_t last_send_uptime_s;
     uint32_t queued;
+    uint32_t queue_peak_sampled;
+    uint32_t write_max_us;
+    uint32_t queue_age_max_us;
+    uint32_t sender_gap_max_us;
+    uint32_t write_calls;
+    uint32_t backpressure;
+    uint32_t partial_writes;
+    uint32_t failed_frames;
+    uint32_t batches;
+    uint32_t inflight;
     int last_socket_error;
 } remote_beast_stats_t;
 void remote_beast_get_stats(remote_beast_stats_t *out);

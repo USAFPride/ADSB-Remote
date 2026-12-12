@@ -237,6 +237,16 @@ static void rf_diag_task(void *arg)
             (unsigned long)(beast.dropped-prev_beast.dropped),
             (unsigned long)(beast.discarded_offline-prev_beast.discarded_offline),
             (unsigned long)beast.queued);
+        ESP_LOGI("beast_perf","queue_peak_sampled=%lu write_max_us=%lu queue_age_max_us=%lu sender_gap_max_us=%lu writes=%lu batches=%lu backpressure=%lu partial=%lu failed_frames=%lu inflight=%lu reconnects=%lu errno=%d",
+            (unsigned long)beast.queue_peak_sampled,(unsigned long)beast.write_max_us,
+            (unsigned long)beast.queue_age_max_us,(unsigned long)beast.sender_gap_max_us,
+            (unsigned long)(beast.write_calls-prev_beast.write_calls),
+            (unsigned long)(beast.batches-prev_beast.batches),
+            (unsigned long)(beast.backpressure-prev_beast.backpressure),
+            (unsigned long)(beast.partial_writes-prev_beast.partial_writes),
+            (unsigned long)(beast.failed_frames-prev_beast.failed_frames),
+            (unsigned long)beast.inflight,(unsigned long)(beast.reconnects-prev_beast.reconnects),
+            beast.last_socket_error);
         prev_beast=beast;
 #endif
         traffic_stats_t pos_stats={0};

@@ -67,6 +67,29 @@ static volatile uint32_t s_last_send_uptime_s;
 static volatile int s_last_socket_error;
 static volatile bool s_connected;
 static volatile bool s_was_connected;
+#define BEAST_BATCH_FRAMES 16u
+#define BEAST_FRAME_MAX 44u
+#define BEAST_WRITE_DEADLINE_US 2000000LL
+static uint32_t s_queue_peak,s_write_peak_us,s_queue_age_peak_us,s_sender_gap_peak_us;
+static uint32_t s_write_calls,s_backpressure,s_partial_writes,s_failed_frames,s_batches,s_inflight;
+static void beast_peak(uint32_t *p,uint32_t v)
+{
+    uint32_t old=__atomic_load_n(p,__ATOMIC_RELAXED);
+    while(v>old && !__atomic_compare_exchange_n(p,&old,v,true,__ATOMIC_RELAXED,__ATOMIC_RELAXED)){}
+}
+static uint32_t beast_elapsed(int64_t start)
+{
+    int64_t d=esp_timer_get_time()-start;
+    return d<=0?0u:d>UINT32_MAX?UINT32_MAX:(uint32_t)d;
+}
+/* Only sender drains. Avoid reset/count races with the producer. */
+static void discard_pending(void)
+{
+    modes_frame_t stale;
+    while(xQueueReceive(s_frames,&stale,0)==pdTRUE)
+        __atomic_fetch_add(&s_discarded,1,__ATOMIC_RELAXED);
+}
+
 static bool read_destination(nvs_handle_t n, char host[48], uint16_t *port)
 {
     char p[8]={0};
@@ -195,17 +218,12 @@ static void sender(void *arg)
 {
     (void)arg;
     modes_frame_t frame;
-    uint8_t buf[44];
+    uint8_t buf[BEAST_BATCH_FRAMES*BEAST_FRAME_MAX];
+    size_t ends[BEAST_BATCH_FRAMES];
     for (;;) {
         if (!wifi_station_is_connected() || !bench_enabled()) {
-            s_connected = false;
-            if (s_frames) {
-                UBaseType_t stale = uxQueueMessagesWaiting(s_frames);
-                if (stale) {
-                    __atomic_fetch_add(&s_discarded, (uint32_t)stale, __ATOMIC_RELAXED);
-                    xQueueReset(s_frames);
-                }
-            }
+            __atomic_store_n(&s_connected,false,__ATOMIC_RELEASE);
+            if(s_frames)discard_pending();
             vTaskDelay(pdMS_TO_TICKS(2000));
             continue;
         }
@@ -306,42 +324,98 @@ static void sender(void *arg)
             vTaskDelay(pdMS_TO_TICKS(2000));
             continue;
         }
-        s_connected = true;
-        s_last_socket_error = 0;
-        if (s_was_connected) __atomic_fetch_add(&s_reconnects, 1, __ATOMIC_RELAXED);
-        s_was_connected = true;
-        ESP_LOGI(TAG, "Connected to Beast TCP receiver %s:%u", beast_host, (unsigned)beast_port);
-        /* Drop queued frames from the disconnected period, never replay stale aircraft. */
-        UBaseType_t stale = uxQueueMessagesWaiting(s_frames);
-        if (stale) {
-            __atomic_fetch_add(&s_discarded, (uint32_t)stale, __ATOMIC_RELAXED);
-            xQueueReset(s_frames);
+        /* Connected socket writes must not wait indefinitely inside lwIP. */
+        int flags=fcntl(fd,F_GETFL,0);
+        if(flags<0 || fcntl(fd,F_SETFL,flags|O_NONBLOCK)<0){
+            s_last_socket_error=errno;
+            __atomic_fetch_add(&s_failures,1,__ATOMIC_RELAXED);
+#ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
+            vpn_close(fd);
+#else
+            close(fd);
+#endif
+            vTaskDelay(pdMS_TO_TICKS(500));
+            continue;
         }
-        while (wifi_station_is_connected() && bench_enabled()
+        /* No replay across connections. Publish connected only after drain. */
+        discard_pending();
+        __atomic_store_n(&s_connected,true,__ATOMIC_RELEASE);
+        s_last_socket_error=0;
+        if(s_was_connected)__atomic_fetch_add(&s_reconnects,1,__ATOMIC_RELAXED);
+        s_was_connected=true;
+        ESP_LOGI(TAG,"Connected to Beast TCP receiver");
+        int64_t last_loop=esp_timer_get_time();
+        while(wifi_station_is_connected() && bench_enabled()
 #ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
-               && remote_wireguard_peer_up()
+              && remote_wireguard_peer_up()
 #endif
-               ) {
-            if (xQueueReceive(s_frames, &frame, pdMS_TO_TICKS(1000)) != pdTRUE) continue;
-            size_t n = encode(&frame, buf, sizeof(buf));
-            if (!n) continue;
-            size_t offset = 0;
-            while (offset < n) {
+              ){
+            beast_peak(&s_sender_gap_peak_us,beast_elapsed(last_loop));
+            last_loop=esp_timer_get_time();
+            if(xQueueReceive(s_frames,&frame,pdMS_TO_TICKS(100))!=pdTRUE)continue;
+            size_t n=0;
+            unsigned count=0, drained=0;
+            do {
+                ++drained;
+                beast_peak(&s_queue_age_peak_us,beast_elapsed(frame.rx_time_us));
+                size_t len=encode(&frame,buf+n,sizeof(buf)-n);
+                if(len){n+=len;ends[count++]=n;}
+                else __atomic_fetch_add(&s_failed_frames,1,__ATOMIC_RELAXED);
+            }while(drained<BEAST_BATCH_FRAMES && xQueueReceive(s_frames,&frame,0)==pdTRUE);
+            if(!count)continue;
+            __atomic_store_n(&s_inflight,count,__ATOMIC_RELAXED);
+            __atomic_fetch_add(&s_batches,1,__ATOMIC_RELAXED);
+            size_t offset=0;
+            unsigned completed=0;
+            int64_t started=esp_timer_get_time();
+            while(offset<n){
+                if(!wifi_station_is_connected() || !bench_enabled()
 #ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
-                if (!remote_wireguard_peer_up()) break;
+                   || !remote_wireguard_peer_up()
 #endif
-                int written = send(fd, buf + offset, n - offset, 0);
-                if (written <= 0) {
-                    s_last_socket_error = errno;
-                    break;
+                   ){s_last_socket_error=ENETDOWN;break;}
+                if(esp_timer_get_time()-started>=BEAST_WRITE_DEADLINE_US){
+                    s_last_socket_error=ETIMEDOUT;break;
                 }
-                offset += (size_t)written;
+                int64_t call_start=esp_timer_get_time();
+                int written=send(fd,buf+offset,n-offset,0);
+                int err=errno;
+                beast_peak(&s_write_peak_us,beast_elapsed(call_start));
+                __atomic_fetch_add(&s_write_calls,1,__ATOMIC_RELAXED);
+                if(written>0){
+                    if((size_t)written<n-offset)__atomic_fetch_add(&s_partial_writes,1,__ATOMIC_RELAXED);
+                    offset+=(size_t)written;
+                    unsigned before=completed;
+                    while(completed<count && ends[completed]<=offset)++completed;
+                    if(completed>before){
+                        __atomic_fetch_add(&s_sent,completed-before,__ATOMIC_RELAXED);
+                        __atomic_store_n(&s_inflight,count-completed,__ATOMIC_RELAXED);
+                        s_last_send_uptime_s=(uint32_t)(esp_timer_get_time()/1000000ULL);
+                    }
+                    continue;
+                }
+                if(written<0 && err==EINTR)continue;
+                if(written<0 && (err==EAGAIN||err==EWOULDBLOCK)){
+                    __atomic_fetch_add(&s_backpressure,1,__ATOMIC_RELAXED);
+                    fd_set writes;
+                    FD_ZERO(&writes);FD_SET(fd,&writes);
+                    struct timeval wait={.tv_sec=0,.tv_usec=50000};
+                    int ready=select(fd+1,NULL,&writes,NULL,&wait);
+                    if(ready>=0 || errno==EINTR)continue;
+                    s_last_socket_error=errno;break;
+                }
+                s_last_socket_error=written==0?EPIPE:err;
+                break;
             }
-            if (offset != n) { __atomic_fetch_add(&s_failures, 1, __ATOMIC_RELAXED); break; }
-            __atomic_fetch_add(&s_sent, 1, __ATOMIC_RELAXED);
-            s_last_send_uptime_s = (uint32_t)(esp_timer_get_time() / 1000000ULL);
+            __atomic_store_n(&s_inflight,0u,__ATOMIC_RELAXED);
+            if(offset!=n){
+                __atomic_fetch_add(&s_failed_frames,count-completed,__ATOMIC_RELAXED);
+                __atomic_fetch_add(&s_failures,1,__ATOMIC_RELAXED);
+                break;
+            }
         }
-        s_connected = false;
+        __atomic_store_n(&s_connected,false,__ATOMIC_RELEASE);
+        discard_pending();
 #ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
         vpn_close(fd);
 #else
@@ -357,8 +431,9 @@ esp_err_t remote_beast_start(void)
     remote_beast_reload_policy();
     s_frames = xQueueCreate(CONFIG_ADSBIN_REMOTE_QUEUE, sizeof(modes_frame_t));
     if (!s_frames) return ESP_ERR_NO_MEM;
-    if (xTaskCreatePinnedToCore(sender, "beast_tcp", 4096, NULL, 4, NULL, 1) != pdPASS)
-        return ESP_ERR_NO_MEM;
+    if (xTaskCreatePinnedToCore(sender, "beast_tcp", 5120, NULL, 6, NULL, 1) != pdPASS){
+        vQueueDelete(s_frames);s_frames=NULL;return ESP_ERR_NO_MEM;
+    }
     return ESP_OK;
 }
 void remote_beast_offer(const modes_frame_t *f)
@@ -366,11 +441,14 @@ void remote_beast_offer(const modes_frame_t *f)
     if (!f || !s_frames) return;
     /* Never build a backlog while the link is offline or forwarding disabled.
      * The decode task must remain non-blocking regardless of network state. */
-    if (!wifi_station_is_connected() || !s_connected) {
+    if (!wifi_station_is_connected() || !__atomic_load_n(&s_connected,__ATOMIC_ACQUIRE)) {
         __atomic_fetch_add(&s_discarded, 1, __ATOMIC_RELAXED);
         return;
     }
-    if (xQueueSend(s_frames, f, 0) != pdTRUE) __atomic_fetch_add(&s_dropped, 1, __ATOMIC_RELAXED);
+    if(xQueueSend(s_frames,f,0)!=pdTRUE){
+        __atomic_fetch_add(&s_dropped,1,__ATOMIC_RELAXED);
+        beast_peak(&s_queue_peak,CONFIG_ADSBIN_REMOTE_QUEUE);
+    }else beast_peak(&s_queue_peak,(uint32_t)uxQueueMessagesWaiting(s_frames));
 }
 #else
 void remote_beast_reload_policy(void) { }
@@ -384,7 +462,7 @@ void remote_beast_get_stats(remote_beast_stats_t *out)
     memset(out, 0, sizeof(*out));
 #if defined(CONFIG_ADSBIN_REMOTE_ENABLE) || defined(CONFIG_ADSBIN_WEB_HTTP_CONFIG)
     out->enabled = bench_enabled();
-    out->connected = s_connected;
+    out->connected = __atomic_load_n(&s_connected,__ATOMIC_ACQUIRE);
     out->sent = __atomic_load_n(&s_sent, __ATOMIC_RELAXED);
     out->dropped = __atomic_load_n(&s_dropped, __ATOMIC_RELAXED);
     out->connect_attempts = __atomic_load_n(&s_attempts, __ATOMIC_RELAXED);
@@ -394,6 +472,18 @@ void remote_beast_get_stats(remote_beast_stats_t *out)
     out->last_send_uptime_s = s_last_send_uptime_s;
     out->last_socket_error = s_last_socket_error;
     out->queued = s_frames ? (uint32_t)uxQueueMessagesWaiting(s_frames) : 0;
+#define BEAST_STAT(field,var) out->field=__atomic_load_n(&var,__ATOMIC_RELAXED)
+    BEAST_STAT(queue_peak_sampled,s_queue_peak);
+    BEAST_STAT(write_max_us,s_write_peak_us);
+    BEAST_STAT(queue_age_max_us,s_queue_age_peak_us);
+    BEAST_STAT(sender_gap_max_us,s_sender_gap_peak_us);
+    BEAST_STAT(write_calls,s_write_calls);
+    BEAST_STAT(backpressure,s_backpressure);
+    BEAST_STAT(partial_writes,s_partial_writes);
+    BEAST_STAT(failed_frames,s_failed_frames);
+    BEAST_STAT(batches,s_batches);
+    BEAST_STAT(inflight,s_inflight);
+#undef BEAST_STAT
 #endif
 }
 
