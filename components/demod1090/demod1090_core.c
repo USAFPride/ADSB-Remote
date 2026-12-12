@@ -71,44 +71,9 @@
 
 
 
-bool demod1090_core_detect_preamble(uint32_t sample_rate_hz, uint64_t fp_samples_per_us,
-                            const uint16_t *m, uint32_t n, uint32_t start,
-                            uint8_t *out_score, uint16_t *out_level)
+bool demod1090_core_preamble_after_edges(const uint16_t *p,uint8_t *out_score,uint16_t *out_level)
 {
-    const uint64_t sp_us = fp_samples_per_us;   /* samples/µs, fixed pt   */
-
-    /* No RF criteria change: at exactly 2 MS/s these are the precise rounded
-     * indices produced by the legacy 32.32 calculations. Evaluate the rate once
-     * per candidate; the common path has nine plain indexed loads instead of
-     * nine floating-point multiplications and 64-bit conversions.
-     *
-     * Pulses: 0.25, 1.25, 3.75, 4.75 us -> indices 1,3,8,10.
-     * Valleys: 2,3,5.5,6.5,7.5 us -> indices 4,6,11,13,15. */
-    uint32_t window;
-    uint32_t p0, p1, p2, p3, v0, v1, v2, v3, v4;
-    if (sample_rate_hz == 2000000u) {
-        /*
-         * At 2 MS/s, align start with the first preamble pulse.
-         * Preamble pulses: 0, 2, 7, 9.
-         * Data begins at sample 16.
-         */
-        if (start >= n || n - start < 16u) {
-            return false;
-        }
-
-        const uint16_t *p = m + start;
-
-        /* Reject incorrect local pulse shapes early. */
-        if (!(p[0] > p[1] &&
-              p[1] < p[2] &&
-              p[2] > p[3] &&
-              p[6] < p[7] &&
-              p[7] > p[8] &&
-              p[8] < p[9] &&
-              p[9] > p[10])) {
-            return false;
-        }
-
+    if(!(p[6]<p[7] && p[9]>p[10]))return false;
         uint16_t pulse_min = p[0];
 
         if (p[2] < pulse_min) pulse_min = p[2];
@@ -147,6 +112,48 @@ bool demod1090_core_detect_preamble(uint32_t sample_rate_hz, uint64_t fp_samples
         *out_level = (uint16_t)pulse_mean;
 
         return true;
+
+}
+
+bool demod1090_core_detect_preamble(uint32_t sample_rate_hz, uint64_t fp_samples_per_us,
+                            const uint16_t *m, uint32_t n, uint32_t start,
+                            uint8_t *out_score, uint16_t *out_level)
+{
+    const uint64_t sp_us = fp_samples_per_us;   /* samples/µs, fixed pt   */
+
+    /* No RF criteria change: at exactly 2 MS/s these are the precise rounded
+     * indices produced by the legacy 32.32 calculations. Evaluate the rate once
+     * per candidate; the common path has nine plain indexed loads instead of
+     * nine floating-point multiplications and 64-bit conversions.
+     *
+     * Pulses: 0.25, 1.25, 3.75, 4.75 us -> indices 1,3,8,10.
+     * Valleys: 2,3,5.5,6.5,7.5 us -> indices 4,6,11,13,15. */
+    uint32_t window;
+    uint32_t p0, p1, p2, p3, v0, v1, v2, v3, v4;
+    if (sample_rate_hz == 2000000u) {
+        /*
+         * At 2 MS/s, align start with the first preamble pulse.
+         * Preamble pulses: 0, 2, 7, 9.
+         * Data begins at sample 16.
+         */
+        if (start >= n || n - start < 16u) {
+            return false;
+        }
+
+        const uint16_t *p = m + start;
+
+        /* Reject incorrect local pulse shapes early. */
+        if (!(p[0] > p[1] &&
+              p[1] < p[2] &&
+              p[2] > p[3] &&
+              p[6] < p[7] &&
+              p[7] > p[8] &&
+              p[8] < p[9] &&
+              p[9] > p[10])) {
+            return false;
+        }
+
+        return demod1090_core_preamble_after_edges(p,out_score,out_level);
     } else {
         /* Preserve the established fractional-rate implementation unchanged. */
         window = (uint32_t)((DEMOD_PREAMBLE_US * (double)sp_us) /
@@ -388,15 +395,10 @@ bool demod1090_core_phase_retry(const uint16_t *m, uint32_t n,
  * efe64db3c6ba1520291331628a33c1e208e851a6; notice above.
  * Preserve the baseline detector; recognize unequal pulse amplitudes
  * and spill into samples adjacent to a pulse. */
-bool demod1090_core_reference_preamble(const uint16_t *m, uint32_t n,
-    uint32_t start, uint8_t *score, uint16_t *level)
+bool demod1090_core_reference_after_edges(const uint16_t *p,uint8_t *score,uint16_t *level)
 {
-    if (start >= n || n-start < 16u) return false;
-    const uint16_t *p = m+start;
-    if (!(p[0]>p[1] && p[1]<p[2] && p[2]>p[3] &&
-          p[3]<p[0] && p[4]<p[0] && p[5]<p[0] &&
-          p[6]<p[0] && p[7]>p[8] && p[8]<p[9] && p[9]>p[6]))
-        return false;
+    if(!(p[3]<p[0] && p[4]<p[0] && p[5]<p[0] &&
+         p[6]<p[0] && p[9]>p[6]))return false;
     uint32_t sum = (uint32_t)p[0]+p[2]+p[7]+p[9];
     uint32_t high = sum/6u;
     if (p[4]>=high || p[5]>=high || p[11]>=high ||
@@ -407,6 +409,18 @@ bool demod1090_core_reference_preamble(const uint16_t *m, uint32_t n,
     *score = (uint8_t)((mean-quiet)*255u/mean);
     *level = (uint16_t)mean;
     return true;
+}
+
+bool demod1090_core_reference_preamble(const uint16_t *m, uint32_t n,
+    uint32_t start, uint8_t *score, uint16_t *level)
+{
+    if (start >= n || n-start < 16u) return false;
+    const uint16_t *p = m+start;
+    if (!(p[0]>p[1] && p[1]<p[2] && p[2]>p[3] &&
+          p[3]<p[0] && p[4]<p[0] && p[5]<p[0] &&
+          p[6]<p[0] && p[7]>p[8] && p[8]<p[9] && p[9]>p[6]))
+        return false;
+    return demod1090_core_reference_after_edges(p,score,level);
 }
 
 /* The original dump1090 slicer uses the previous bit when the two

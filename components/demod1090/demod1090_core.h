@@ -27,6 +27,10 @@ bool demod1090_core_detect_preamble(
     uint8_t *out_score,
     uint16_t *out_level);
 
+/* Caller must establish the five common pulse edges and 16-sample bounds. */
+bool demod1090_core_preamble_after_edges(const uint16_t *p,uint8_t *score,uint16_t *level);
+bool demod1090_core_reference_after_edges(const uint16_t *p,uint8_t *score,uint16_t *level);
+
 int demod1090_core_slice_bits(
     uint32_t sample_rate_hz,
     uint64_t fp_samples_per_us,
@@ -64,6 +68,9 @@ bool demod1090_core_weak_retry(const uint16_t *m, uint32_t n,
  * Compile with -DADSBIN_REFERENCE_RECOVERY=0 for baseline comparison. */
 bool demod1090_core_split_preamble(const uint16_t *m, uint32_t n,
     uint32_t start, uint8_t *score, uint16_t *level);
+#ifndef ADSBIN_AP_WEAK_RECOVERY
+#define ADSBIN_AP_WEAK_RECOVERY 0
+#endif
 #ifndef ADSBIN_HEADER_RECOVERY
 #define ADSBIN_HEADER_RECOVERY 1
 #endif

@@ -96,11 +96,12 @@ static inline unsigned modes_transport_length(uint8_t df)
     }
 }
 
-static inline bool modes_transport_validate(
+static inline bool modes_transport_validate_syndrome(
     modes_icao_cache_t *cache,
     const uint8_t *data,
     size_t len,
-    int64_t now_us)
+    int64_t now_us,
+    uint32_t syndrome)
 {
     if (!cache || !data || (len != 7u && len != 14u))
         return false;
@@ -108,11 +109,6 @@ static inline bool modes_transport_validate(
     const uint8_t df = data[0] >> 3;
 
     if (modes_transport_length(df) != len)
-        return false;
-
-    uint32_t syndrome;
-
-    if (!adsbin_modes_crc_syndrome(data, len, &syndrome))
         return false;
 
     switch (df) {
@@ -158,13 +154,19 @@ static inline bool modes_transport_validate(
     }
 }
 
+static inline bool modes_transport_validate(
+    modes_icao_cache_t *cache,const uint8_t *data,size_t len,int64_t now_us)
+{
+    uint32_t syndrome;
+    return adsbin_modes_crc_syndrome(data,len,&syndrome) &&
+        modes_transport_validate_syndrome(cache,data,len,now_us,syndrome);
+}
+
 /* Classification of an unsuccessful hard-decision candidate, not proof
  * that an unknown address-parity candidate is a real transmission. */
-static inline bool modes_transport_unknown_icao(const modes_icao_cache_t *cache,
-    const uint8_t *data,size_t len,int64_t now_us)
+static inline bool modes_transport_unknown_icao_syndrome(const modes_icao_cache_t *cache,
+    const uint8_t *data,int64_t now_us,uint32_t crc)
 {
-    uint32_t crc;
-    if(!adsbin_modes_crc_syndrome(data,len,&crc))return false;
     unsigned df=data[0]>>3;
     if(df==11u && crc>0u && crc<128u){
         uint32_t aa=((uint32_t)data[1]<<16)|((uint32_t)data[2]<<8)|data[3];
@@ -172,5 +174,29 @@ static inline bool modes_transport_unknown_icao(const modes_icao_cache_t *cache,
     }
     if(df==0u||df==4u||df==5u||df==16u||df==20u||df==21u)
         return modes_icao_address_valid(crc)&&!modes_icao_known(cache,crc,now_us);
+    return false;
+}
+
+static inline bool modes_transport_unknown_icao(const modes_icao_cache_t *cache,
+    const uint8_t *data,size_t len,int64_t now_us)
+{
+    uint32_t crc;
+    return adsbin_modes_crc_syndrome(data,len,&crc) &&
+        modes_transport_unknown_icao_syndrome(cache,data,now_us,crc);
+}
+
+/* At most one candidate bit. Never establish or renew ICAO trust. */
+static inline bool modes_transport_repair_ap_weak(const modes_icao_cache_t *cache,
+    uint8_t *data,unsigned len,unsigned bit,int64_t now_us)
+{
+    if(len!=14u || bit<5u || bit>=112u)return false;
+    unsigned df=data[0]>>3;
+    if(df!=20u && df!=21u)return false;
+    uint8_t mask=(uint8_t)(1u<<(7u-(bit&7u)));
+    data[bit>>3]^=mask;
+    uint32_t syndrome;
+    if(adsbin_modes_crc_syndrome(data,len,&syndrome) &&
+       modes_icao_known(cache,syndrome,now_us))return true;
+    data[bit>>3]^=mask;
     return false;
 }

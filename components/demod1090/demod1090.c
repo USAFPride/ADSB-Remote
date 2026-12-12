@@ -422,10 +422,11 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
 #if ADSBIN_REFERENCE_RECOVERY
             !split_hit &&
 #endif
-            !detect_preamble(m, n, j, &score, &level)) {
+            !(rate_hz==2000000u ? demod1090_core_preamble_after_edges(m+j,&score,&level) :
+              detect_preamble(m,n,j,&score,&level))) {
             /* Both detectors share the pulse gate above. */
             if (rate_hz != 2000000u || !reference_budget ||
-                !demod1090_core_reference_preamble(m, n, j, &score, &level)) {
+                !demod1090_core_reference_after_edges(m+j,&score,&level)) {
                 ++j;
                 continue;
             }
@@ -493,11 +494,13 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
         }
         unsigned failure = got < 5 ? 1u : !frame_len ? 2u :
             got < (int)(frame_len * 8u) ? 1u : 3u;
-        bool valid = failure == 3u &&
-            modes_transport_validate(&icao_cache, data, frame_len, rx_us);
-
-        bool unknown_icao = !valid && failure==3u &&
-            modes_transport_unknown_icao(&icao_cache,data,frame_len,rx_us);
+        uint32_t hard_syndrome=0;
+        bool have_syndrome=failure==3u &&
+            adsbin_modes_crc_syndrome(data,frame_len,&hard_syndrome);
+        bool valid=have_syndrome &&
+            modes_transport_validate_syndrome(&icao_cache,data,frame_len,rx_us,hard_syndrome);
+        bool unknown_icao=!valid && have_syndrome &&
+            modes_transport_unknown_icao_syndrome(&icao_cache,data,rx_us,hard_syndrome);
         unsigned initial_df=got>=5 ? data[0]>>3 : 0u;
         uint32_t header_sum=0,header_min=UINT32_MAX;
         unsigned header_bit=0;
@@ -555,9 +558,8 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
         if (!valid && failure == 3u && rate_hz == 2000000u &&
             frame_len == 14u && (data[0] >> 3) == 17u && repair_budget) {
             --repair_budget;
-            uint32_t syndrome;
-            if (adsbin_modes_crc_syndrome(data, 14u, &syndrome)) {
-                int bit = adsbin_modes_crc_repair_position(syndrome);
+            if (have_syndrome) {
+                int bit = adsbin_modes_crc_repair_position(hard_syndrome);
                 if (bit >= 5) {
                     const uint16_t *p = m+j+16u+2u*(unsigned)bit;
                     uint32_t delta = p[0]>p[1] ? p[0]-p[1] : p[1]-p[0];
@@ -574,6 +576,24 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
                 }
             }
         }
+#if ADSBIN_AP_WEAK_RECOVERY
+        if(!valid && have_syndrome && unknown_icao && rate_hz==2000000u &&
+           frame_len==14u && (initial_df==20u||initial_df==21u) &&
+           !recovery_pressure && repair_budget && frame_mean>=1275u){
+            --repair_budget;
+            uint32_t weakest=UINT32_MAX;
+            unsigned bit=5u;
+            for(unsigned k=5u;k<112u;++k){
+                const uint16_t *p=m+j+16u+2u*k;
+                uint32_t delta=p[0]>p[1]?p[0]-p[1]:p[1]-p[0];
+                if(delta<weakest){weakest=delta;bit=k;}
+            }
+            if(weakest<256u && weakest*4u<=level &&
+               modes_transport_repair_ap_weak(&icao_cache,data,14u,bit,rx_us)){
+                valid=true;++local_crc_recovered;
+            }
+        }
+#endif
         /* Short DF11: try only the weakest address/parity symbol.
          * Known address and zero full parity required; no trust renewal. */
         if(!valid && failure==3u && frame_len==7u && (data[0]>>3)==11u &&

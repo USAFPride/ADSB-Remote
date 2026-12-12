@@ -862,6 +862,35 @@ int main(void)
             "Fused slicer exact payload and contrast");
     require(demod1090_core_slice_quality(m,100,80,112,quality_bytes,&quality_sum)==2 &&
             quality_sum==1800u,"Fused slicer truncated bounds");
+    /* Independent synthetic Comm-B AP fixture, no real aircraft data. */
+    static modes_icao_cache_t ap_cache;
+    uint8_t ap[14]={0};
+    ap[0]=20u<<3;
+    uint32_t residue;
+    require(adsbin_modes_crc_syndrome(ap,14,&residue),"Comm-B syndrome");
+    residue^=0xABC123u;
+    ap[11]=(uint8_t)(residue>>16);ap[12]=(uint8_t)(residue>>8);ap[13]=(uint8_t)residue;
+    require(!modes_transport_validate(&ap_cache,ap,14,1000),"Unknown Comm-B rejected");
+    modes_icao_learn(&ap_cache,0xABC123u,1000);
+    require(modes_transport_validate(&ap_cache,ap,14,1001),"Known Comm-B accepted");
+    ap[7]^=1u;
+    require(modes_transport_repair_ap_weak(&ap_cache,ap,14,63u,1002),"Weak Comm-B bit recovery");
+    require(!modes_transport_validate(&ap_cache,ap,14,1000+MODES_ICAO_TTL_US),
+            "Comm-B does not renew ICAO");
+    /* Compare fast and public detectors on synthetic random pulse patterns. */
+    uint32_t rng=1090;
+    for(unsigned trial=0;trial<10000u;++trial){
+        for(unsigned k=0;k<16u;++k){rng=rng*1664525u+1013904223u;m[k]=(uint16_t)(rng>>16);}
+        if(!(m[0]>m[1] && m[1]<m[2] && m[2]>m[3] && m[7]>m[8] && m[8]<m[9]))continue;
+        uint8_t sa=0,sb=0;uint16_t la=0,lb=0;
+        bool x=demod1090_core_detect_preamble(2000000u,2ULL<<32,m,16,0,&sa,&la);
+        bool y=demod1090_core_preamble_after_edges(m,&sb,&lb);
+        if(x!=y || (x&&(sa!=sb||la!=lb)))require(false,"Strict fast preamble equivalence");
+        x=demod1090_core_reference_preamble(m,16,0,&sa,&la);
+        y=demod1090_core_reference_after_edges(m,&sb,&lb);
+        if(x!=y || (x&&(sa!=sb||la!=lb)))require(false,"Reference fast preamble equivalence");
+    }
+    puts("Fast preamble equivalence: PASS");
     puts("Scanner regression: PASS");
 
     return 0;
