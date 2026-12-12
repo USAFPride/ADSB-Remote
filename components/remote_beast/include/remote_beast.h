@@ -37,6 +37,7 @@ void remote_beast_get_stats(remote_beast_stats_t *out);
  * The build flag remains a capability gate; saved prerequisites are required. */
 bool remote_beast_mlat_supported(void);
 bool remote_beast_mlat_enabled(void);
+const char *remote_beast_mlat_sync(void);
 /* Called from the authenticated HTTP task; persists before publishing state. */
 esp_err_t remote_beast_set_mlat_enabled(bool enabled);
 

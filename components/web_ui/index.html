@@ -186,6 +186,9 @@ efficiency.</p>
 <p id="mlatStatus" class="small" role="status">Remote synchronization unknown.</p>
 <div class="actions"><button id="mlatToggle" class="primary" type="button" disabled>Enable / Disable MLAT</button></div>
 <p id="mlatSaveNotice" class="small" role="status"></p>
+<div><label for="mlatFbPort">MLAT feedback port (blank disables)</label><input id="mlatFbPort" type="number" min="1" max="65535" placeholder="30016"></div>
+<div><label for="mlatFbToken">Feedback token (64 lowercase hex characters)</label><input id="mlatFbToken" type="password" autocomplete="off" placeholder="Blank keeps saved token"></div>
+<button id="mlatFbSave" type="button">Save feedback settings</button><p id="mlatFbNotice" class="small" role="status"></p>
 <p class="small">Controls sample-derived timestamps in Beast output, without stopping ADS-B reception or forwarding. Remote synchronization requires explicit feedback from the feeder.</p></div>
 </section>
 <section id="security" hidden><div class="panel"><h2>Device password</h2><p class="small">The password secures web administration only. The AP remains open. Changing the password invalidates every session without restarting the receiver.</p><form id="changeForm"><div class="row"><div><label for="currentPass">Current password</label><input id="currentPass" type="password" required autocomplete="current-password"></div><div><label for="newPass">New password</label><input id="newPass" type="password" required autocomplete="new-password"></div><div><label for="confirmPass">Confirm password</label><input id="confirmPass" type="password" required autocomplete="new-password"></div></div><p id="passwordMessage" class="small" role="status"></p><button class="primary">Change password</button></form></div><div class="panel"><h2>Local management</h2><p class="small">Authenticate from the internal AP or any reachable private IPv4 network, including routed VLANs. No subnet allowlist is required. Do not expose HTTP to the Internet.</p></div><div class="panel"><h2>Physical recovery</h2><p class="small">Press and release BOOT five times within ten seconds to erase saved settings and return to first-time setup. RST only restarts the device. No remote factory reset endpoint exists.</p></div><div class="panel"><h2>Development storage protection</h2><p class="small">AES-GCM encrypted secret values; PBKDF2 password hash; key stored in flash for reversible development. No eFuse programming or production physical-extraction protection. HTTP has no transport encryption.</p></div></section><section id="system" hidden>
@@ -507,6 +510,9 @@ async function loadSettings(){
   displayWgKey('wgPub',!!config.wg_public_configured);
   displayWgKey('wgPriv',!!config.wg_private_configured);
   displayWgKey('wgPsk',!!config.wg_psk_configured);
+  $('mlatFbPort').value=config.mlat_fb_port||'';
+  $('mlatFbToken').value='';
+  $('mlatFbToken').placeholder=config.mlat_fb_token_configured?'Saved — blank keeps token':'64 lowercase hex characters';
 
  }catch(e){
   $('networkSaveNotice').textContent='Unable to load saved settings: '+e.message;
@@ -869,13 +875,23 @@ async function refreshAircraft(){
 
 $('trackedAircraftPanel').addEventListener('toggle',()=>{if($('trackedAircraftPanel').open&&!$('dashboard').hidden)refreshAircraft();});
 let mlatEnabled=null, mlatSupported=false, mlatConfigured=false, mlatSaving=false;
-let mlatRevision=0;
+let mlatRevision=0, mlatSync='unknown';
+$('mlatFbSave').addEventListener('click',async()=>{
+ const port=$('mlatFbPort').value.trim(),token=$('mlatFbToken').value.trim();
+ if(port && (!/^\d+$/.test(port)||Number(port)<1||Number(port)>65535)){ $('mlatFbNotice').textContent='Invalid port';return; }
+ if(token && !/^[0-9a-f]{64}$/.test(token)){ $('mlatFbNotice').textContent='Invalid token';return; }
+ const payload={mlat_fb_port:port};if(token)payload.mlat_fb_token=token;
+ if(await saveSettings(payload,'mlatFbNotice','Feedback settings saved.')){$('mlatFbToken').value='';}
+});
 function renderMlatControl(){
  $('mlatToggle').disabled=mlatSaving||!mlatSupported||!mlatConfigured||typeof mlatEnabled!=='boolean';
  $('mlatToggle').textContent=mlatSaving?'Saving…':!mlatSupported?'MLAT unavailable':!mlatConfigured?'Save receiver and destination first':mlatEnabled===true?'Disable MLAT':mlatEnabled===false?'Enable MLAT':'Enable / Disable MLAT';
- $('receiverMlat').textContent=mlatEnabled===true?'Experimental timestamps enabled':mlatEnabled===false?'Timestamp output disabled':'Unknown';
- serviceStatus('dashboardMlat',mlatEnabled===true?'warn':'muted',mlatEnabled===true?'Sync unknown':mlatEnabled===false?'Disabled':'Unknown');
- $('mlatStatus').textContent=mlatEnabled===true?'Enabled — remote synchronization unknown.':mlatEnabled===false?(!mlatConfigured?'Save Beast destination, antenna coordinates and elevation first.':'Disabled — no MLAT timestamps sent.'):'Unknown — status unavailable.';
+ const state=mlatEnabled===true?mlatSync:mlatEnabled===false?'disabled':'unknown';
+ const labels={synchronized:'Synchronized',synchronizing:'Synchronizing',disconnected:'Disconnected',disabled:'Disabled',unknown:'Sync unknown'};
+ const label=labels[state]||labels.unknown;
+ $('receiverMlat').textContent=label;
+ serviceStatus('dashboardMlat',state==='synchronized'?'good':state==='disconnected'?'bad':state==='disabled'?'muted':'warn',label);
+ $('mlatStatus').textContent=mlatEnabled===true?'Enabled — '+label:mlatEnabled===false?(!mlatConfigured?'Save Beast destination, antenna coordinates and elevation first.':'Disabled — no MLAT timestamps sent.'):'Unknown — status unavailable.';
 }
 $('mlatToggle').addEventListener('click',async()=>{
  if(mlatSaving||!mlatSupported||!mlatConfigured||typeof mlatEnabled!=='boolean')return;
@@ -888,7 +904,7 @@ $('mlatToggle').addEventListener('click',async()=>{
   if(!r.ok)throw Error('HTTP '+r.status+' '+(await r.text()).slice(0,120));
   const d=await r.json();
   if(d.saved!==true||d.enabled!==target)throw Error('Unexpected response');
-  mlatEnabled=d.enabled;
+  mlatSync='unknown';mlatEnabled=d.enabled;
   $('mlatSaveNotice').textContent=target?'MLAT enabled. Waiting for remote synchronization.':'MLAT disabled. ADS-B forwarding continues.';
  }catch(e){
   mlatEnabled=null;
@@ -995,6 +1011,7 @@ async function refresh(){
   $('tunerStatus').textContent='Configured RF: '+mhz(d.configured_freq_hz)+' · Programmed LO: '+mhz(d.pll_lo_hz)+' · PLL (last tune): '+(d.pll_locked===true?'Locked':d.pll_locked===false?'Not locked':'Unknown');
   if(!mlatSaving&&revision===mlatRevision){
    mlatSupported=d.mlat_supported===true;
+   mlatSync=d.mlat_sync||'unknown';
    mlatConfigured=d.mlat_configured===true;
    mlatEnabled=typeof d.mlat_timestamps_enabled==='boolean'?d.mlat_timestamps_enabled:null;
    renderMlatControl();

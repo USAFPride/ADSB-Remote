@@ -425,6 +425,131 @@ static void sender(void *arg)
 #endif
     }
 }
+
+/* Optional read-only status feedback. A fixed-size snapshot, no history.
+ * All I/O lives on a separate low-priority task, never on the RF path. */
+static portMUX_TYPE s_feedback_lock=portMUX_INITIALIZER_UNLOCKED;
+static int64_t s_feedback_us;
+static unsigned s_feedback_state;
+static void feedback_publish(unsigned state){
+    taskENTER_CRITICAL(&s_feedback_lock);
+    s_feedback_state=state;
+    s_feedback_us=esp_timer_get_time();
+    taskEXIT_CRITICAL(&s_feedback_lock);
+}
+const char *remote_beast_mlat_sync(void){
+    if(!remote_beast_mlat_enabled())return "disabled";
+    if(!wifi_station_is_connected() || !__atomic_load_n(&s_connected,__ATOMIC_ACQUIRE))return "unknown";
+#ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
+    if(!remote_wireguard_peer_up())return "unknown";
+#endif
+    taskENTER_CRITICAL(&s_feedback_lock);
+    unsigned state=s_feedback_state;
+    int64_t age=esp_timer_get_time()-s_feedback_us;
+    taskEXIT_CRITICAL(&s_feedback_lock);
+    if(age<0 || age>30000000LL)return "unknown";
+    return state==1?"synchronized":state==2?"synchronizing":state==3?"disconnected":"unknown";
+}
+/* One absolute deadline across connect, write and read. */
+static bool feedback_wait(int fd,bool writing,int64_t deadline){
+    int64_t left=deadline-esp_timer_get_time();
+    if(left<=0)return false;
+    struct timeval tv={.tv_sec=left/1000000,.tv_usec=left%1000000};
+    fd_set f;FD_ZERO(&f);FD_SET(fd,&f);
+    return select(fd+1,writing?NULL:&f,writing?&f:NULL,NULL,&tv)>0;
+}
+static unsigned feedback_poll(void){
+    if(!remote_beast_mlat_enabled() || !wifi_station_is_connected() ||
+       !__atomic_load_n(&s_connected,__ATOMIC_ACQUIRE))return 0;
+    char host[48]={0},portstr[8]={0},token[65]={0};
+    uint16_t unused=0;
+    nvs_handle_t n;
+    if(nvs_open("web_cfg",NVS_READONLY,&n)!=ESP_OK)return 0;
+    size_t len=sizeof(portstr);
+    bool ok=read_destination(n,host,&unused) &&
+        nvs_get_str(n,"mlat_fb_port",portstr,&len)==ESP_OK;
+    nvs_close(n);
+    if(!ok || !portstr[0] || strspn(portstr,"0123456789")!=strlen(portstr))return 0;
+    long port=strtol(portstr,NULL,10);
+    if(port<1 || port>65535)return 0;
+    if(device_security_get_secret("mlat_fb_token",token,sizeof(token))!=ESP_OK ||
+       strlen(token)!=64 || strspn(token,"0123456789abcdef")!=64){
+        volatile char *v=token;for(unsigned i=0;i<sizeof(token);++i)v[i]=0;
+        return 0;
+    }
+    unsigned state=0;
+    int fd=-1;
+#ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
+    bool lease=false;
+#endif
+    struct sockaddr_in target={.sin_family=AF_INET,.sin_port=htons((uint16_t)port)};
+    if(inet_pton(AF_INET,host,&target.sin_addr)!=1)goto done;
+    uint32_t ip=ntohl(target.sin_addr.s_addr);
+    if(!(ip>>24==10 || ip>>20==0xac1 || ip>>16==0xc0a8))goto done;
+    fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+    if(fd<0)goto done;
+#ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
+    char name[16]={0},source_ip[16]={0};
+    if(!remote_wireguard_acquire_route(target.sin_addr.s_addr,name,source_ip))goto done;
+    lease=true;
+    struct ifreq iface={0};
+    struct linger abortive={.l_onoff=1,.l_linger=0};
+    struct sockaddr_in source={.sin_family=AF_INET};
+    if(strlen(name)>=sizeof(iface.ifr_name))goto done;
+    memcpy(iface.ifr_name,name,strlen(name)+1);
+    if(setsockopt(fd,SOL_SOCKET,SO_LINGER,&abortive,sizeof(abortive))!=0 ||
+       setsockopt(fd,SOL_SOCKET,SO_BINDTODEVICE,&iface,sizeof(iface))!=0 ||
+       inet_pton(AF_INET,source_ip,&source.sin_addr)!=1 ||
+       bind(fd,(struct sockaddr*)&source,sizeof(source))!=0 ||
+       !remote_wireguard_peer_up())goto done;
+#endif
+    int flags=fcntl(fd,F_GETFL,0);
+    if(flags<0 || fcntl(fd,F_SETFL,flags|O_NONBLOCK)<0)goto done;
+    int64_t deadline=esp_timer_get_time()+2000000LL;
+    if(connect(fd,(struct sockaddr*)&target,sizeof(target))!=0){
+        if(errno!=EINPROGRESS || !feedback_wait(fd,true,deadline))goto done;
+        int error=0;socklen_t size=sizeof(error);
+        if(getsockopt(fd,SOL_SOCKET,SO_ERROR,&error,&size)!=0 || error)goto done;
+    }
+    token[64]='\n';
+    size_t sent=0;
+    while(sent<65 && feedback_wait(fd,true,deadline)){
+        int count=send(fd,token+sent,65-sent,0);
+        if(count>0)sent+=(size_t)count;
+        else if(count==0 || (errno!=EAGAIN && errno!=EWOULDBLOCK && errno!=EINTR))break;
+    }
+    if(sent!=65)goto done;
+    char reply[32]={0};size_t got=0;
+    while(got<sizeof(reply)-1 && feedback_wait(fd,false,deadline)){
+        int count=recv(fd,reply+got,sizeof(reply)-1-got,0);
+        if(count>0){got+=(size_t)count;if(memchr(reply,'\n',got))break;}
+        else if(count==0 || (errno!=EAGAIN && errno!=EWOULDBLOCK && errno!=EINTR))break;
+    }
+    if(!strcmp(reply,"synchronized\n"))state=1;
+    else if(!strcmp(reply,"synchronizing\n"))state=2;
+    else if(!strcmp(reply,"disconnected\n"))state=3;
+#ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
+    if(!remote_wireguard_peer_up())state=0;
+#endif
+done:
+    {volatile char *v=token;for(unsigned i=0;i<sizeof(token);++i)v[i]=0;}
+    if(fd>=0){
+#ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
+        if(lease)vpn_close(fd);else close(fd);
+#else
+        close(fd);
+#endif
+    }
+    return state;
+}
+static void feedback_worker(void *arg){
+    (void)arg;
+    for(;;){
+        feedback_publish(feedback_poll());
+        vTaskDelay(pdMS_TO_TICKS(10000));
+    }
+}
+
 esp_err_t remote_beast_start(void)
 {
     if (s_frames) return ESP_OK;
@@ -434,6 +559,8 @@ esp_err_t remote_beast_start(void)
     if (xTaskCreatePinnedToCore(sender, "beast_tcp", 5120, NULL, 6, NULL, 1) != pdPASS){
         vQueueDelete(s_frames);s_frames=NULL;return ESP_ERR_NO_MEM;
     }
+    if(xTaskCreatePinnedToCore(feedback_worker,"mlat_feedback",4096,NULL,3,NULL,1)!=pdPASS)
+        ESP_LOGW(TAG,"MLAT feedback task unavailable");
     return ESP_OK;
 }
 void remote_beast_offer(const modes_frame_t *f)
@@ -451,6 +578,7 @@ void remote_beast_offer(const modes_frame_t *f)
     }else beast_peak(&s_queue_peak,(uint32_t)uxQueueMessagesWaiting(s_frames));
 }
 #else
+const char *remote_beast_mlat_sync(void) { return "disabled"; }
 void remote_beast_reload_policy(void) { }
 esp_err_t remote_beast_start(void) { return ESP_ERR_NOT_SUPPORTED; }
 void remote_beast_offer(const modes_frame_t *f) { (void)f; }

@@ -195,7 +195,7 @@ esp_err_t device_security_setup_ap_code(char *out,size_t size) {
     return e;
 }
 static bool secret_name(const char *name) {
-    return name && (!strcmp(name,"wifi_pass") || !strcmp(name,"wg_private") || !strcmp(name,"wg_psk"));
+    return name && (!strcmp(name,"wifi_pass") || !strcmp(name,"wg_private") || !strcmp(name,"wg_psk") || !strcmp(name,"mlat_fb_token"));
 }
 esp_err_t device_security_get_secret(const char *name,char *out,size_t size) {
     if(!out || !size || !name) return ESP_ERR_INVALID_ARG;

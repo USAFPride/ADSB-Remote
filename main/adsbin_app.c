@@ -734,6 +734,10 @@ esp_err_t adsbin_app_init(void)
     // dual-core P4 target and toolchain are correct when bringing up a board.
     esp_chip_info_t chip;
     esp_chip_info(&chip);
+    /* Upstream library INFO logs include deployment addresses. Keep warnings
+     * and errors visible; raw serial captures still require local review. */
+    esp_log_level_set("esp_netif_handlers",ESP_LOG_WARN);
+    esp_log_level_set("esp_wireguard",ESP_LOG_WARN);
     ESP_LOGI(TAG, "ADSBin booting - ESP-IDF %s", esp_get_idf_version());
     ESP_LOGI(TAG, "chip: %d core(s), silicon rev v%d.%d",
              chip.cores, chip.revision / 100, chip.revision % 100);

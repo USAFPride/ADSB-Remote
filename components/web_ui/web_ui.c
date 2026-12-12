@@ -211,7 +211,7 @@ esp_err_t web_ui_status_get(httpd_req_t *req)
        "\"mode_s_only\":%u,\"extended_squitter_aircraft\":%u,\"unknown_icao\":%llu,"
        "\"usb_present\":%s,\"streaming\":%s,"
        "\"configured_freq_hz\":%lu,\"pll_lo_hz\":%lu,\"pll_locked\":%s,"
-       "\"mlat_timestamps_enabled\":%s,\"mlat_supported\":%s,\"mlat_configured\":%s,\"beast_configured\":%s,"
+       "\"mlat_sync\":\"%s\",\"mlat_timestamps_enabled\":%s,\"mlat_supported\":%s,\"mlat_configured\":%s,\"beast_configured\":%s,"
        "\"usb_drops\":%llu,\"dsp_drops\":%llu,"
        "\"usb_stalls\":%lu,\"usb_resets\":%lu,"
        "\"usb_bytes\":%llu,\"usb_urbs\":%llu,"
@@ -245,7 +245,7 @@ esp_err_t web_ui_status_get(httpd_req_t *req)
        (unsigned long)receiver.configured_freq_hz,
        (unsigned long)receiver.pll_lo_hz,
        receiver.pll_lock_known ? (receiver.pll_locked ? "true" : "false") : "null",
-       mlat_timestamps_enabled, mlat_supported,
+       remote_beast_mlat_sync(), mlat_timestamps_enabled, mlat_supported,
        remote_beast_mlat_configured() ? "true" : "false",
        remote_beast_destination_configured() ? "true" : "false",
        (unsigned long long)usb.overflow_drops,
@@ -494,7 +494,7 @@ static esp_err_t antenna_get(httpd_req_t *req)
     if(has_alt)cJSON_AddNumberToObject(root,"elevation_m",alt);
     cJSON_AddBoolToObject(root,"mlat_enabled",remote_beast_mlat_enabled());
     cJSON_AddBoolToObject(root,"mlat_supported",remote_beast_mlat_supported());
-    cJSON_AddStringToObject(root,"mlat_status",remote_beast_mlat_enabled() ? "Enabled; remote synchronization unknown" : "Disabled");
+    cJSON_AddStringToObject(root,"mlat_status",remote_beast_mlat_sync());
     char *json=cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     if(!json)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory");
