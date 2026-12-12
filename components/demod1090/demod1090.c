@@ -373,9 +373,16 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
     uint32_t phase_budget = (n / 128u) >> shift;
     uint32_t phase_checks = (n / 32u) >> shift;
     uint32_t reference_budget = (n / 256u) >> shift;
+#if ADSBIN_FRACTIONAL_RETRY
+    uint32_t fractional_budget=shift?0u:n/1024u;
+#endif
     uint32_t repair_budget = (n / 128u) >> shift;
     uint32_t weak_budget = (n / 128u) >> shift;
-#if ADSBIN_WEAK_ES_PRIORITY
+#if ADSBIN_DF11_WEAK_RETRY
+    uint32_t df11_budget=shift?0u:n/512u;
+    weak_budget-=df11_budget;
+#endif
+#if ADSBIN_WEAK_ES_PRIORITY && ADSBIN_REFERENCE_RECOVERY
     uint32_t es_reserved = shift ? 0u : n / 512u;
 #endif
 #if ADSBIN_HEADER_RECOVERY
@@ -383,6 +390,9 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
 #endif
 #if ADSBIN_REFERENCE_RECOVERY
     uint32_t advanced_budget = (n / 128u) >> shift;
+#if ADSBIN_WEAK_ES_PRIORITY
+    advanced_budget-=es_reserved;
+#endif
     uint32_t split_budget = shift ? 0u : n / 512u;
     uint64_t local_advanced = 0, local_split = 0, local_split_valid = 0;
 #endif
@@ -554,7 +564,7 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
                      (retry_len == 7u && retry_df == 11u) ||
                      (retry_len == 14u && (retry_df==16u||retry_df==20u||retry_df==21u)) ||
                      (retry_len == 7u && (retry_df==0u||retry_df==4u||retry_df==5u))) &&
-                    modes_transport_validate(&icao_cache, corrected, retry_len, rx_us)) {
+                    modes_transport_validate_recovered(&icao_cache, corrected, retry_len, rx_us)) {
                     memcpy(data, corrected, retry_len);
                     frame_len = retry_len;
                     valid = true;
@@ -629,8 +639,8 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
         }
 #if ADSBIN_DF11_WEAK_RETRY
         if(!valid && have_syndrome && initial_df==11u && frame_len==7u &&
-           rate_hz==2000000u && !recovery_pressure && weak_budget){
-            --weak_budget;
+           rate_hz==2000000u && !recovery_pressure && df11_budget){
+            --df11_budget;
             uint8_t retry[14];
             if(demod1090_core_weak_retry(m,n,j,56u,level,retry) &&
                (retry[0]>>3)==11u){
@@ -708,7 +718,7 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
                     candidate,&bits,&signal,&weakest)) continue;
                 unsigned len=bits/8u;
                 unsigned df=candidate[0]>>3;
-                if (modes_transport_validate(&icao_cache,candidate,len,rx_us)) {
+                if (modes_transport_validate_recovered(&icao_cache,candidate,len,rx_us)) {
                     valid=true;
                     if (attempt) ++local_phase_recovered;
                     else ++local_weak_recovered;
@@ -742,6 +752,21 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
                     memcpy(data,candidate,len);
                     frame_len=len;
                     ++local_advanced;
+                }
+            }
+        }
+#endif
+#if ADSBIN_FRACTIONAL_RETRY
+        if(!valid && have_syndrome && rate_hz==2000000u && fractional_budget &&
+           (initial_df==11u||initial_df==17u) && frame_mean>=768u && score>=64u){
+            --fractional_budget;
+            uint8_t candidate[14];
+            for(unsigned dir=0;dir<2u&&!valid;++dir){
+                if(!demod1090_core_fractional_slice(m,n,j,frame_len*8u,dir!=0,candidate))continue;
+                uint32_t addr=((uint32_t)candidate[1]<<16)|((uint32_t)candidate[2]<<8)|candidate[3],crc;
+                if((candidate[0]>>3)==initial_df && modes_icao_known(&icao_cache,addr,rx_us) &&
+                   adsbin_modes_crc_syndrome(candidate,frame_len,&crc)&&crc==0u){
+                    memcpy(data,candidate,frame_len);valid=true;++local_phase_recovered;
                 }
             }
         }

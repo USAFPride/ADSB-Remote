@@ -56,7 +56,7 @@ bool demod1090_core_phase_eligible(const uint16_t *m,uint32_t n,uint32_t start,u
 #define ADSBIN_PHASE_BUDGET_ELIGIBLE 1
 #endif
 #ifndef ADSBIN_WEAK_ES_PRIORITY
-#define ADSBIN_WEAK_ES_PRIORITY 0
+#define ADSBIN_WEAK_ES_PRIORITY 1
 #endif
 bool demod1090_core_phase_retry(const uint16_t *m, uint32_t n,
                               uint32_t start, unsigned bits,
@@ -76,8 +76,13 @@ bool demod1090_core_weak_retry(const uint16_t *m, uint32_t n,
 bool demod1090_core_split_preamble(const uint16_t *m, uint32_t n,
     uint32_t start, uint8_t *score, uint16_t *level);
 #ifndef ADSBIN_DF11_WEAK_RETRY
-#define ADSBIN_DF11_WEAK_RETRY 0
+#define ADSBIN_DF11_WEAK_RETRY 1
 #endif
+#ifndef ADSBIN_FRACTIONAL_RETRY
+#define ADSBIN_FRACTIONAL_RETRY 0
+#endif
+bool demod1090_core_fractional_slice(const uint16_t *m,uint32_t n,uint32_t start,
+    unsigned bits,bool late,uint8_t *data);
 #ifndef ADSBIN_AP_WEAK_RECOVERY
 #define ADSBIN_AP_WEAK_RECOVERY 0
 #endif

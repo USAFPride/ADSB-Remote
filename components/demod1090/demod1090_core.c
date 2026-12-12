@@ -539,8 +539,8 @@ bool demod1090_core_split_preamble(const uint16_t *m, uint32_t n,
     if (start>=n || n-start<240u) return false;
     const uint16_t *p=m+start;
     uint32_t quiet=p[4];
-    const unsigned qidx[]={5,11,12,13,14,15};
-    for(unsigned k=0;k<6u;++k) if(p[qidx[k]]>quiet) quiet=p[qidx[k]];
+    if(p[5]>quiet)quiet=p[5];
+    for(unsigned k=11u;k<16u;++k)if(p[k]>quiet)quiet=p[k];
     uint32_t threshold=quiet*3u+1024u;
     const unsigned pos[]={0,2,7,9};
     uint32_t sum=0;
@@ -554,5 +554,21 @@ bool demod1090_core_split_preamble(const uint16_t *m, uint32_t n,
     if(mean<=quiet) return false;
     *level=(uint16_t)mean;
     *score=(uint8_t)((mean-quiet)*255u/mean);
+    return true;
+}
+
+/* Experimental quarter-sample shifted matched comparison. Not a new timestamp:
+ * physical preamble origin is retained. Use only after strict parity failure. */
+bool demod1090_core_fractional_slice(const uint16_t *m,uint32_t n,uint32_t start,
+    unsigned bits,bool late,uint8_t *data)
+{
+    if((bits!=56u&&bits!=112u)||start>=n||n-start<17u+2u*bits)return false;
+    memset(data,0,14u);
+    const uint16_t *p=m+start+16u;
+    for(unsigned b=0;b<bits;++b,p+=2){
+        int32_t d=3*((int32_t)p[0]-(int32_t)p[1]);
+        d+=late?(int32_t)p[1]-(int32_t)p[2]:(int32_t)p[-1]-(int32_t)p[0];
+        if(d>0)data[b>>3]|=(uint8_t)(1u<<(7u-(b&7u)));
+    }
     return true;
 }

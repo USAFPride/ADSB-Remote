@@ -133,6 +133,9 @@ def main():
             ("legacy phase budget","1","0","0","60000000LL","1","1","768","0"),
             ("reserved ES recovery","1","0","0","60000000LL","1","1","768","0"),
             ("weak DF11 retry","1","0","0","60000000LL","1","1","768","0"),
+            ("fractional phase","1","0","0","60000000LL","1","1","768","0"),
+            ("without reserved ES","1","0","0","60000000LL","1","1","768","0"),
+            ("without weak DF11","1","0","0","60000000LL","1","1","768","0"),
         ):
             exe=work/("replay.exe" if os.name=="nt" else "replay")
             subprocess.run([gcc,"-std=c11","-O2","-DADSBIN_REFERENCE_RECOVERY="+recovery,
@@ -142,8 +145,9 @@ def main():
                 "-DADSBIN_FRAME_CONTRAST_GATE="+noise,
                 "-DADSBIN_AP_WEAK_RECOVERY="+("1" if label=="weak Comm-B recovery" else "0"),
                 "-DADSBIN_PHASE_BUDGET_ELIGIBLE="+("0" if label=="legacy phase budget" else "1"),
-                "-DADSBIN_WEAK_ES_PRIORITY="+("1" if label=="reserved ES recovery" else "0"),
-                "-DADSBIN_DF11_WEAK_RETRY="+("1" if label=="weak DF11 retry" else "0"),
+                "-DADSBIN_WEAK_ES_PRIORITY="+("0" if label in ("established decoder","without reserved ES") else "1"),
+                "-DADSBIN_DF11_WEAK_RETRY="+("0" if label in ("established decoder","without weak DF11") else "1"),
+                "-DADSBIN_FRACTIONAL_RETRY="+("1" if label=="fractional phase" else "0"),
                 "-DADSBIN_CONTRAST_MIN="+threshold,"-DADSBIN_PROGRESSIVE_RECOVERY="+progressive,
                 "-I",str(DEMOD),"-I",str(COMMON/"include"),str(src),
                 str(DEMOD/"demod1090_core.c"),str(COMMON/"modes_crc.c"),

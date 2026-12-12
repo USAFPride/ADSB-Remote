@@ -891,6 +891,24 @@ int main(void)
         if(x!=y || (x&&(sa!=sb||la!=lb)))require(false,"Reference fast preamble equivalence");
     }
     puts("Fast preamble equivalence: PASS");
+    static modes_icao_cache_t recovery_cache;
+    require(modes_transport_validate_recovered(&recovery_cache,fixture,14,1000),
+            "Recovered direct parity accepted");
+    require(!modes_icao_known(&recovery_cache,0xABC123u,1000),
+            "Recovered frame cannot establish ICAO trust");
+    modes_icao_learn(&recovery_cache,0xABC123u,1000);
+    require(modes_transport_validate_recovered(&recovery_cache,fixture,14,1000+MODES_ICAO_TTL_US-1),
+            "Recovered direct parity near expiry");
+    require(!modes_icao_known(&recovery_cache,0xABC123u,1000+MODES_ICAO_TTL_US),
+            "Recovered frame cannot renew ICAO trust");
+    background(m,1024);inject(m,80,fixture);
+    uint8_t frac_bytes[14];
+    require(demod1090_core_fractional_slice(m,1024,80,112,true,frac_bytes) &&
+            memcmp(frac_bytes,fixture,14)==0,"Fractional late clean payload");
+    require(demod1090_core_fractional_slice(m,1024,80,112,false,frac_bytes) &&
+            memcmp(frac_bytes,fixture,14)==0,"Fractional early clean payload");
+    require(!demod1090_core_fractional_slice(m,320,80,112,true,frac_bytes),
+            "Fractional bounds");
     puts("Scanner regression: PASS");
 
     return 0;

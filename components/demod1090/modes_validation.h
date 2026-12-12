@@ -200,3 +200,20 @@ static inline bool modes_transport_repair_ap_weak(const modes_icao_cache_t *cach
     data[bit>>3]^=mask;
     return false;
 }
+
+/* Recovery may emit a parity-valid frame but may not establish or renew trust. */
+static inline bool modes_transport_validate_recovered(const modes_icao_cache_t *cache,
+    const uint8_t *data,size_t len,int64_t now_us)
+{
+    uint32_t crc;
+    if(!cache || !adsbin_modes_crc_syndrome(data,len,&crc) ||
+       modes_transport_length(data[0]>>3)!=len)return false;
+    unsigned df=data[0]>>3;
+    if(df==17u||df==11u){
+        uint32_t addr=((uint32_t)data[1]<<16)|((uint32_t)data[2]<<8)|data[3];
+        if(!modes_icao_address_valid(addr))return false;
+        return crc==0u || (df==11u && crc<128u && modes_icao_known(cache,addr,now_us));
+    }
+    if(df==18u)return crc==0u;
+    return modes_icao_known(cache,crc,now_us);
+}
