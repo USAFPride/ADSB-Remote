@@ -858,7 +858,7 @@ function renderMlatControl(){
  const state=mlatEnabled===true?mlatSync:mlatEnabled===false?'disabled':'unknown';
  const labels={synchronized:'Synchronized',synchronizing:'Synchronizing',disconnected:'Disconnected',disabled:'Disabled',unknown:'Sync unknown'};
  const label=labels[state]||labels.unknown;
- $('receiverMlat').textContent=label;
+ $('receiverMlat').textContent=mlatEnabled===true?'Enabled — '+label:mlatEnabled===false?'Disabled':'Sync unknown';
  if(typeof mlatEnabled==='boolean'&&!mlatSaving)$('mlatSaveNotice').textContent='';
  serviceStatus('dashboardMlat',state==='synchronized'?'good':state==='disconnected'?'bad':state==='disabled'?'muted':'warn',label);
 
