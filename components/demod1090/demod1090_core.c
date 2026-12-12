@@ -345,6 +345,17 @@ static uint16_t phase_scale(uint16_t value, uint32_t scale)
     return v > UINT16_MAX ? UINT16_MAX : (uint16_t)v;
 }
 
+bool demod1090_core_phase_eligible(const uint16_t *m,uint32_t n,uint32_t start,unsigned bits)
+{
+    if((bits!=56u && bits!=112u)||start>=n||n-start<16u+bits*2u)return false;
+    const uint16_t *p=m+start;
+    uint32_t quiet=((uint32_t)p[4]+p[5]+p[11]+p[12]+p[13]+p[14])/6u;
+    uint32_t on=(uint32_t)p[0]+p[2]+p[7]+p[9];
+    uint32_t early=4u*p[6],late=2u*((uint32_t)p[3]+p[10]);
+    uint32_t leak=early>late?early:late,imbalance=early>late?early-late:late-early;
+    return on!=0u && leak>8u*quiet && imbalance>=on/8u && leak>=on/5u;
+}
+
 bool demod1090_core_phase_retry(const uint16_t *m, uint32_t n,
                               uint32_t start, unsigned bits,
                               uint8_t *out_data)

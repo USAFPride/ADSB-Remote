@@ -107,6 +107,15 @@ def main():
             body=b"".join((high+low) if (byte>>bit)&1 else (low+high)
                 for byte in FRAME for bit in range(7,-1,-1))
             recording.write_bytes((low*100+pre+body+low*660)*100+low*240)
+            weak_recording=work/"weak.iq"
+            pieces=[]
+            for amplitude in (8,12,20,40,53):
+                hi=bytes((127+amplitude,127+amplitude))
+                p=b"".join(hi if k in (0,2,7,9) else low for k in range(16))
+                b=b"".join((hi+low) if (byte>>bit)&1 else (low+hi)
+                    for byte in FRAME for bit in range(7,-1,-1))
+                pieces.append((low*100+p+b+low*660)*20)
+            weak_recording.write_bytes(b"".join(pieces)+low*240)
         src=work/"replay.c"
         src.write_text(prefix+"\n"+scanner.group(0)+"\n"+DRIVER,encoding="utf-8")
         for label,recovery,primary,two,ttl,header,noise,threshold,progressive in (
@@ -121,6 +130,9 @@ def main():
             ("contrast 1275","1","0","0","60000000LL","1","1","1275","0"),
             ("progressive recovery","1","0","0","60000000LL","1","1","768","1"),
             ("weak Comm-B recovery","1","0","0","60000000LL","1","1","768","0"),
+            ("legacy phase budget","1","0","0","60000000LL","1","1","768","0"),
+            ("reserved ES recovery","1","0","0","60000000LL","1","1","768","0"),
+            ("weak DF11 retry","1","0","0","60000000LL","1","1","768","0"),
         ):
             exe=work/("replay.exe" if os.name=="nt" else "replay")
             subprocess.run([gcc,"-std=c11","-O2","-DADSBIN_REFERENCE_RECOVERY="+recovery,
@@ -129,6 +141,9 @@ def main():
                 "-DADSBIN_RECOVERY_NOISE_GATE="+noise,
                 "-DADSBIN_FRAME_CONTRAST_GATE="+noise,
                 "-DADSBIN_AP_WEAK_RECOVERY="+("1" if label=="weak Comm-B recovery" else "0"),
+                "-DADSBIN_PHASE_BUDGET_ELIGIBLE="+("0" if label=="legacy phase budget" else "1"),
+                "-DADSBIN_WEAK_ES_PRIORITY="+("1" if label=="reserved ES recovery" else "0"),
+                "-DADSBIN_DF11_WEAK_RETRY="+("1" if label=="weak DF11 retry" else "0"),
                 "-DADSBIN_CONTRAST_MIN="+threshold,"-DADSBIN_PROGRESSIVE_RECOVERY="+progressive,
                 "-I",str(DEMOD),"-I",str(COMMON/"include"),str(src),
                 str(DEMOD/"demod1090_core.c"),str(COMMON/"modes_crc.c"),
@@ -146,6 +161,9 @@ def main():
                 noise_run=subprocess.run([str(exe),str(noise_file)],check=True,text=True,capture_output=True)
                 assert "validated=0 " in noise_run.stdout, label+" noise false acceptance"
                 print("Noise fixture:",noise_run.stdout,end="")
+                weak_run=subprocess.run([str(exe),str(weak_recording)],check=True,text=True,capture_output=True)
+                assert "validated=100 " in weak_run.stdout, label+" amplitude replay mismatch"
+                print("Amplitude fixture:",weak_run.stdout,end="")
         if self_test: print("Synthetic clean and noise replay: PASS")
 if __name__=="__main__":
     main()

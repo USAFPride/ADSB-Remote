@@ -371,9 +371,13 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
     /* At most one recovery attempt per 128 input samples. */
     unsigned shift=recovery_pressure;
     uint32_t phase_budget = (n / 128u) >> shift;
+    uint32_t phase_checks = (n / 32u) >> shift;
     uint32_t reference_budget = (n / 256u) >> shift;
     uint32_t repair_budget = (n / 128u) >> shift;
     uint32_t weak_budget = (n / 128u) >> shift;
+#if ADSBIN_WEAK_ES_PRIORITY
+    uint32_t es_reserved = shift ? 0u : n / 512u;
+#endif
 #if ADSBIN_HEADER_RECOVERY
     uint32_t header_budget = (n / 512u) >> shift;
 #endif
@@ -534,11 +538,17 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
         /* A single phase retry per candidate, with a hard per-block budget.
          * Try the original length when known; otherwise try long only.
          * Never use corrected address parity to establish trust. */
-        if (!valid && !recovery_noise && rate_hz == 2000000u && phase_budget) {
+        if (!valid && !recovery_noise && rate_hz == 2000000u && phase_budget && phase_checks) {
+            --phase_checks;
             unsigned retry_len = frame_len == 7u ? 7u : 14u;
             uint8_t corrected[MODES_LONG_BYTES];
+#if !ADSBIN_PHASE_BUDGET_ELIGIBLE
             --phase_budget;
+#endif
             if (demod1090_core_phase_retry(m, n, j, retry_len * 8u, corrected)) {
+#if ADSBIN_PHASE_BUDGET_ELIGIBLE
+                --phase_budget;
+#endif
                 uint8_t retry_df = corrected[0] >> 3;
                 if (((retry_len == 14u && (retry_df == 17u || retry_df == 18u)) ||
                      (retry_len == 7u && retry_df == 11u) ||
@@ -617,6 +627,22 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
                 else data[bit>>3]^=mask;
             }
         }
+#if ADSBIN_DF11_WEAK_RETRY
+        if(!valid && have_syndrome && initial_df==11u && frame_len==7u &&
+           rate_hz==2000000u && !recovery_pressure && weak_budget){
+            --weak_budget;
+            uint8_t retry[14];
+            if(demod1090_core_weak_retry(m,n,j,56u,level,retry) &&
+               (retry[0]>>3)==11u){
+                uint32_t addr=((uint32_t)retry[1]<<16)|((uint32_t)retry[2]<<8)|retry[3];
+                uint32_t crc;
+                if(modes_icao_known(&icao_cache,addr,rx_us) &&
+                   adsbin_modes_crc_syndrome(retry,7u,&crc) && crc==0u){
+                    memcpy(data,retry,7u);valid=true;++local_weak_recovered;
+                }
+            }
+        }
+#endif
         /* Keep the previously verified single-bit recovery path first.
          * Weak-bit retry is a separate, bounded direct-parity fallback. */
         if (!valid && failure == 3u && rate_hz == 2000000u &&
@@ -662,8 +688,17 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
         /* Two reference-style attempts, only after the established decoder
          * fails. This preserves weak frames already accepted by that path.
          * No frame may bypass transport validation or CRC revalidation. */
-        if (!valid && !recovery_noise && rate_hz==2000000u && advanced_budget &&
+        bool reserved_es=false;
+#if ADSBIN_WEAK_ES_PRIORITY
+        reserved_es=have_syndrome && (initial_df==17u||initial_df==11u) &&
+            frame_mean>=768u && score>=64u && es_reserved;
+#endif
+        if (!valid && !recovery_noise && rate_hz==2000000u && (advanced_budget||reserved_es) &&
             n-j>=240u) {
+#if ADSBIN_WEAK_ES_PRIORITY
+            if(reserved_es)--es_reserved;
+            else
+#endif
             --advanced_budget;
             for (unsigned attempt=0;attempt<2u && !valid;++attempt) {
                 uint8_t candidate[14];

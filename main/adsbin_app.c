@@ -249,6 +249,14 @@ static void rf_diag_task(void *arg)
             prev_sanity=pos_stats.filtered_sanity;prev_range=pos_stats.filtered_range;
             prev_motion=pos_stats.filtered_motion;
         }
+        static modes_decode_stats_t previous_cpr;
+        modes_decode_stats_t current_cpr={0};
+        modes_decode_get_stats(&current_cpr);
+        ESP_LOGI("cpr_diag","global=%lu local=%lu rejected=%lu",
+            (unsigned long)(current_cpr.positions_global-previous_cpr.positions_global),
+            (unsigned long)(current_cpr.positions_local-previous_cpr.positions_local),
+            (unsigned long)(current_cpr.cpr_rejects-previous_cpr.cpr_rejects));
+        previous_cpr=current_cpr;
         ESP_LOGI("memory_diag",
                  "internal_free=%u internal_min=%u internal_largest=%u psram_free=%u psram_min=%u psram_largest=%u",
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),

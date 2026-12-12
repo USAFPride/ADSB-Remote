@@ -41,6 +41,7 @@ jobs:
           python3 tools/bench/native/run_demod_tests.py
           python3 tools/bench/native/run_scanner_tests.py
           python3 tools/bench/native/run_position_tests.py
+          python3 tools/bench/native/replay_iq.py --self-test
 
   build:
     needs: host-tests
