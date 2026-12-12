@@ -1,7 +1,7 @@
 
 menu "ADSBin web management"
     config ADSBIN_WEB_HTTP_CONFIG
-        bool "Enable bench-only HTTP bench configuration including temporary test Wi-Fi password"
+        bool "Enable authenticated local HTTP configuration"
         default y
         help
             Enables authenticated HTTP configuration on port 80. Wi-Fi and
@@ -33,7 +33,7 @@ menu "ADSBin"
         string "WiFi setup AP SSID"
         default "ADSBin"
         help
-            Name of the OPEN (no-password) WiFi network the on-board ESP32-C6
+            Name of the protected setup WiFi network the on-board ESP32-C6
             broadcasts for receiver setup and local management.
 
     config ADSBIN_AP_CHANNEL

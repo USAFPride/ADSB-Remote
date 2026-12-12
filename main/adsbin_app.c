@@ -118,6 +118,9 @@ static void rf_diag_task(void *arg)
     int64_t deadline=esp_timer_get_time()+10000000LL;
     for (;;) {
         int64_t sleep_start=esp_timer_get_time();
+        TickType_t sleep_tick=xTaskGetTickCount();
+        uint32_t sleep_count=0;
+        int64_t max_sleep_us=0;
         /* Monotonic deadline, short bounded sleeps: no accumulated report drift.
          * Late wakeups remain observable; do not catch up with burst reports. */
         while(esp_timer_get_time()<deadline){
@@ -125,9 +128,14 @@ static void rf_diag_task(void *arg)
             if(left<=0)break;
             uint32_t ms=(uint32_t)((left+999)/1000);
             if(ms>250u)ms=250u;
+            int64_t before=esp_timer_get_time();
             vTaskDelay(pdMS_TO_TICKS(ms)?pdMS_TO_TICKS(ms):1);
+            int64_t slept=esp_timer_get_time()-before;
+            if(slept>max_sleep_us)max_sleep_us=slept;
+            ++sleep_count;
         }
         int64_t woke=esp_timer_get_time();
+        TickType_t sleep_ticks=xTaskGetTickCount()-sleep_tick;
         int64_t late_us=woke-deadline;
         deadline=woke+10000000LL;
         usb_rtlsdr_stats_t u = {0};
@@ -137,9 +145,10 @@ static void rf_diag_task(void *arg)
         demod1090_get_stats(&d);
         int64_t now_us = esp_timer_get_time();
         if(late_us>500000LL || now_us-woke>100000LL)
-            ESP_LOGW("diag_timing","wake_late_us=%lld sleep_us=%lld usb_snapshot_us=%lld dsp_snapshot_us=%lld stack_free_bytes=%u",
+            ESP_LOGW("diag_timing","wake_late_us=%lld sleep_us=%lld usb_snapshot_us=%lld dsp_snapshot_us=%lld stack_free_bytes=%u tick_elapsed_ms=%llu sleep_count=%lu max_sleep_us=%lld",
                 (long long)late_us,(long long)(woke-sleep_start),(long long)(usb_done-woke),(long long)(now_us-usb_done),
-                (unsigned)uxTaskGetStackHighWaterMark(NULL));
+                (unsigned)uxTaskGetStackHighWaterMark(NULL),
+                (unsigned long long)sleep_ticks*1000ULL/configTICK_RATE_HZ,(unsigned long)sleep_count,(long long)max_sleep_us);
         if (!previous_us || now_us <= previous_us ||
             d.frames_validated < prev_demod.frames_validated ||
             u.total_bytes < prev_usb.total_bytes) {

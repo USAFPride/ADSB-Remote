@@ -110,16 +110,20 @@ esp_err_t device_security_init(void) {
         e=nvs_erase_all(n);
         if(e==ESP_OK) e=nvs_commit(n);
         nvs_close(n);
-        if(e!=ESP_OK) return e;
+        if(e!=ESP_OK) { wipe(vault_key,sizeof(vault_key)); return e; }
     }
     /* Verify the configured crypto backend on boot, not after claiming device. */
     uint8_t test_salt[16]={0}, hash[32], nonce[12]={0}, enc[32], dec[16];
     size_t enc_len=0,dec_len=0;
     esp_fill_random(nonce,sizeof(nonce));
-    bool good=hash_password("self-test",test_salt,hash) &&
+    int64_t start_us=esp_timer_get_time();
+    bool hash_ok=hash_password("self-test",test_salt,hash);
+    int64_t hash_done_us=esp_timer_get_time();
+    bool good=hash_ok &&
         crypt(true,"selftest",nonce,(const uint8_t*)"test",4,enc,sizeof(enc),&enc_len)==ESP_OK &&
         crypt(false,"selftest",nonce,enc,enc_len,dec,sizeof(dec),&dec_len)==ESP_OK &&
         dec_len==4 && memcmp(dec,"test",4)==0;
+    ESP_LOGI(TAG,"Crypto self-test timing: password_kdf_ms=%lld aead_ms=%lld",(long long)((hash_done_us-start_us)/1000),(long long)((esp_timer_get_time()-hash_done_us)/1000));
     wipe(hash,sizeof(hash)); wipe(dec,sizeof(dec)); wipe(enc,sizeof(enc));
     if(!good) { wipe(vault_key,sizeof(vault_key)); ESP_LOGE(TAG,"Crypto backend unavailable; provisioning disabled"); return ESP_FAIL; }
     ready=true;

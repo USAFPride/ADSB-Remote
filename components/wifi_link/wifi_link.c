@@ -223,8 +223,8 @@ esp_err_t wifi_link_start_ap(const wifi_link_ap_cfg_t *cfg)
 
     s_ap_up   = true;
     s_started = true;
-    ESP_LOGI(TAG, "SoftAP up: ssid=%s ch=%u max_clients=%u secured=%d",
-             ssid, channel, maxconn, 1);
+    ESP_LOGI(TAG, "SoftAP up: ch=%u max_clients=%u secured=%d",
+             channel, maxconn, 1);
     return ESP_OK;
 }
 
