@@ -39,7 +39,7 @@
 #include "esp_event.h"        /* Default event loop + WIFI_EVENT handler.        */
 #include "esp_netif.h"        /* esp_netif_init / create_default_wifi_ap.        */
 #include "esp_wifi.h"         /* esp_wifi_init / set_mode / set_config / start.  */
-#include "nvs_flash.h"        /* nvs_flash_init / erase recovery (matches config).*/
+#include "nvs_flash.h"        /* nvs_flash_init; preserve credentials on error.*/
 
 /* Kconfig-backed fallbacks. The API always wins; these only fill blanks so a
  * caller can pass a partly-zeroed cfg and still get a sane AP. */
@@ -99,16 +99,7 @@ static esp_err_t ensure_nvs(void)
         return ESP_OK;   /* Already initialized by another component. */
     }
 
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_LOGW(TAG, "NVS unusable (%s) - erasing and retrying", esp_err_to_name(err));
-        err = nvs_flash_erase();
-        if (err == ESP_OK) {
-            err = nvs_flash_init();
-        }
-        if (err == ESP_ERR_INVALID_STATE) {
-            err = ESP_OK;
-        }
-    }
+    /* Never erase the credential-bearing partition on a Wi-Fi init error. */
     return err;
 }
 

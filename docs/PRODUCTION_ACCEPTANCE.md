@@ -1,6 +1,6 @@
 # Production acceptance
 
-The release uses a random per-device WPA2 setup AP credential. Obtain it locally by sending +APCODE over the physical UART. Do not include its output in support logs. Existing administration and upstream network credentials are preserved. Factory reset regenerates the setup credential. HTTP management remains trusted-network only; WireGuard protects the configured remote route. The reversible AES-GCM vault does not protect against physical flash extraction. Hardware-backed NVS key migration, secure boot and flash encryption require a separate board-specific backup and recovery validation; no eFuse programming is performed by this change.
+The release uses a random per-device WPA2 setup AP credential. Obtain it locally by sending +APCODE over the physical UART. Do not include its output in support logs. Existing administration and upstream network credentials are preserved. Factory reset regenerates the setup credential. HTTP management remains trusted-network only; WireGuard protects the configured remote route. The reversible AES-GCM vault does not protect against physical flash extraction. Hardware-backed encryption and secure boot are deferred under the accepted threat model; no eFuse programming is performed.
 
 ## Hardware gates
 
@@ -11,11 +11,11 @@ The release uses a random per-device WPA2 setup AP credential. Obtain it locally
 - Verify C6 firmware against the board vendor's exact revision and matching ESP-Hosted host protocol before any coprocessor update. Capture backup and rollback instructions first. Existing mismatch warning remains a release caveat until resolved. Do not flash a generic C6 image.
 - Run overnight soak; inspect minimum and final heap, USB gaps, pressure, local and Beast drops, reconnects and timestamp continuity. Keep all deployment addresses, keys, credentials and receiver coordinates out of public artifacts.
 
-## Hardware-backed credential storage gate (2D)
+## Accepted credential-storage threat model (2D)
 
-Selected candidate: ESP32-P4 HMAC-derived NVS XTS encryption. See Espressif's [P4 NVS encryption guide](https://docs.espressif.com/projects/esp-idf/en/v6.0.3/esp32p4/api-reference/storage/nvs_encryption.html). This can be used without full flash encryption. It is not equivalent to secure boot or protection against arbitrary code execution. Keep the existing 200,000-round PBKDF2 password policy. No HTTPS.
+Hardware-backed NVS encryption, full flash encryption, secure boot and permanent debug restrictions are optional future enhancements, not release gates for this deployment. Retain AES-256-GCM secret storage and PBKDF2-HMAC-SHA256 administrator password hashing at 200,000 rounds. No eFuse writes, partition changes or HTTPS. The encryption key resides in ordinary NVS; physical flash extraction or unauthorized firmware can recover secrets. Local HTTP can expose credentials to an observer on the management path. Use trusted management networks, unique per-device VPN credentials, restricted destination/port firewall policies and an isolated Wi-Fi network. Revoke the peer and rotate affected credentials if a device is lost. Protect backups and physical UART access. Do not claim resistance to physical extraction.
 
-Do not enable default NVS encryption on the existing plaintext partition, and do not burn eFuses in ordinary development builds. The current partition contains settings and the reversible vault. Establish a private flash backup, verify the exact silicon and available key purposes using a read-only eFuse summary, and test migration on a spare board. A future encrypted partition layout must preserve OTA slots, verify all credential readbacks and reset behavior, and handle interruption without deleting the only working settings. Legacy plaintext storage and any backups remain sensitive even after logical deletion; rotate credentials after migration. A rollback procedure must account for irreversible eFuse changes. Do not publish backups, credentials, eFuse identifiers or deployment addresses. Implementation and physical acceptance remain gated on that validation.
+NVS initialization errors must preserve the existing partition rather than silently erase credentials. Deliberate physical factory reset remains supported. A fresh claim/reset test on a spare or securely backed-up device remains an acceptance gate.
 
 ## C6 recovery gate (2E)
 
@@ -24,3 +24,7 @@ Board: Waveshare ESP32-P4-WIFI6-DEV-KIT. Vendor [FAQ](https://docs.waveshare.com
 ## Diagnostic acceptance (2F)
 
 Boot timing separates password KDF and AEAD self-test time; no security rounds changed. Late diagnostic wakeups now report elapsed FreeRTOS ticks, delay count and longest individual wall-clock sleep. Compare tick elapsed time with monotonic elapsed time before attributing a delay to task starvation or tick loss. Do not raise diagnostic task priority without evidence or change RF task affinity. Record USB/DSP/Beast drops and MLAT successes independently. Raw third-party logs still require local review before sharing.
+
+## Consolidated acceptance (2G)
+
+Baseline d7bace2: operator confirmed clean web interface, Beast and MLAT recovery, synchronized feedback; serial capture showed 11/11 successful polls, no reported USB/DSP/Beast drops, and one delayed diagnostic wakeup. All three build profiles and offline tests passed for that baseline. These results do not validate subsequent firmware. Record the exact flashed commit and CI result, verify existing credentials and UI, repeat interrupted Wi-Fi/VPN/feedback and reboot checks, then run 12–24 hours uninterrupted. Compare RF sample rate, drop counters, memory floor, MLAT synchronization and recurring out-of-order timestamps. Factory reset on a spare or recoverable device and C6 recovery remain unverified. Do not claim full hardware acceptance until these checks are documented; C6 mismatch remains a known caveat, not evidence of a failed RF pipeline.

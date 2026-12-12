@@ -301,20 +301,9 @@ esp_err_t config_init(void)
         return ESP_OK;
     }
 
-    /* ── Bring up the NVS flash subsystem. ───────────────────────────────────
-     * If the partition is new or its format changed, nvs_flash_init() returns a
-     * "needs erase" code; we erase once and retry. This is the canonical ESP-IDF
-     * recovery dance and is safe for a settings partition (we re-seed defaults).
-     */
+    /* Preserve the credential-bearing partition on initialization failure.
+     * Only the explicit physical factory reset may erase it. */
     esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_LOGW(TAG, "NVS unusable (%s) — erasing and retrying",
-                 adsbin_err_to_str(err));
-        err = nvs_flash_erase();
-        if (err == ESP_OK) {
-            err = nvs_flash_init();
-        }
-    }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "nvs_flash_init failed: %s", adsbin_err_to_str(err));
         return err;

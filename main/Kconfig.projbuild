@@ -6,8 +6,8 @@ menu "ADSBin web management"
         help
             Enables authenticated HTTP configuration on port 80. Wi-Fi and
             WireGuard secrets use the reversible development vault; HTTP is
-            plaintext and the vault key is stored in ordinary NVS. Use test
-            credentials on isolated trusted networks only. No production
+            plaintext and the vault key is stored in ordinary NVS. Use unique,
+            revocable credentials on isolated trusted networks only. No
             physical-extraction protection.
 
 endmenu
