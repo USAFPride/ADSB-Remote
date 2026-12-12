@@ -939,6 +939,25 @@ int main(void)
         "Extended shadow trust detects expired baseline address");
     require(!modes_icao_known_for(&shadow_cache,0xABC123u,120001000LL,120000000LL),
         "Extended shadow trust expires");
+    /* Independent bitwise polynomial reference across both frame lengths. */
+    uint32_t crc_rng=0x1090u;
+    for(unsigned iter=0;iter<4096u;++iter){
+        uint8_t bytes[14];
+        unsigned len=(iter&1u)?14u:7u;
+        for(unsigned k=0;k<len;++k){
+            crc_rng=crc_rng*1664525u+1013904223u;
+            bytes[k]=(uint8_t)(crc_rng>>24);
+        }
+        uint32_t expected_crc=0,actual_crc=0;
+        for(unsigned k=0;k<len-3u;++k){
+            expected_crc^=(uint32_t)bytes[k]<<16;
+            for(unsigned b=0;b<8u;++b)
+                expected_crc=((expected_crc<<1)^((expected_crc&0x800000u)?0xFFF409u:0u))&0xFFFFFFu;
+        }
+        expected_crc^=((uint32_t)bytes[len-3u]<<16)|((uint32_t)bytes[len-2u]<<8)|bytes[len-1u];
+        require(adsbin_modes_crc_syndrome(bytes,len,&actual_crc)&&actual_crc==expected_crc,
+            "Fixed-length CRC equivalence");
+    }
     puts("Scanner regression: PASS");
 
     return 0;

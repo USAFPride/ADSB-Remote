@@ -81,6 +81,7 @@ bool demod1090_core_preamble_after_edges(const uint16_t *p,uint8_t *out_score,ui
         if (p[9] < pulse_min) pulse_min = p[9];
 
         uint16_t quiet_max = p[4];
+        if (pulse_min <= quiet_max || pulse_min <= p[5]) return false;
 
         if (p[5]  > quiet_max) quiet_max = p[5];
         if (p[11] > quiet_max) quiet_max = p[11];
@@ -146,10 +147,8 @@ bool demod1090_core_detect_preamble(uint32_t sample_rate_hz, uint64_t fp_samples
         if (!(p[0] > p[1] &&
               p[1] < p[2] &&
               p[2] > p[3] &&
-              p[6] < p[7] &&
               p[7] > p[8] &&
-              p[8] < p[9] &&
-              p[9] > p[10])) {
+              p[8] < p[9])) {
             return false;
         }
 

@@ -417,9 +417,9 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
          * Never reject a candidate based on block-average power.
          */
         if (rate_hz == 2000000u &&
-            (m[j] <= m[j+1u] || m[j+1u] >= m[j+2u] ||
+            (m[j] <= m[j+1u] || m[j+2u] <= m[j+1u] ||
              m[j+2u] <= m[j+3u] || m[j+7u] <= m[j+8u] ||
-             m[j+8u] >= m[j+9u])) {
+             m[j+9u] <= m[j+8u])) {
 #if ADSBIN_REFERENCE_RECOVERY
             if (split_budget && m[j]>512u && m[j+1u]>512u &&
                 m[j]>m[j+4u] && m[j+1u]>m[j+4u] && n-j>=240u &&

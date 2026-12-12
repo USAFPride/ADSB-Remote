@@ -77,13 +77,16 @@ bool adsbin_modes_crc_syndrome(
 
     uint32_t crc = 0;
 
-    for (size_t i = 0; i < frame_len - 3u; ++i) {
-        const uint8_t index =
-            (uint8_t)((crc >> 16) ^ frame[i]);
-
-        crc = ((crc << 8) ^ crc_table[index])
-            & 0xFFFFFFu;
+    /* Fixed Mode S lengths: eliminate loop control and keep the same
+     * polynomial recurrence. The byte index and final mask preserve
+     * exactly the low 24 bits even when intermediate high bits remain. */
+#define CRC_BYTE(i) (crc = (crc << 8) ^ crc_table[(uint8_t)((crc >> 16) ^ frame[(i)])])
+    CRC_BYTE(0); CRC_BYTE(1); CRC_BYTE(2); CRC_BYTE(3);
+    if (frame_len == 14u) {
+        CRC_BYTE(4); CRC_BYTE(5); CRC_BYTE(6); CRC_BYTE(7);
+        CRC_BYTE(8); CRC_BYTE(9); CRC_BYTE(10);
     }
+#undef CRC_BYTE
 
     const uint32_t parity =
         ((uint32_t)frame[frame_len - 3u] << 16) |
