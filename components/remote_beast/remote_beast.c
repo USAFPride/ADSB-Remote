@@ -458,59 +458,80 @@ static bool feedback_wait(int fd,bool writing,int64_t deadline){
     fd_set f;FD_ZERO(&f);FD_SET(fd,&f);
     return select(fd+1,writing?NULL:&f,writing?&f:NULL,NULL,&tv)>0;
 }
+/* Only the feedback worker writes these counters. Never log configuration or payloads. */
+static uint32_t fb_attempts, fb_success, fb_failures;
+static int64_t fb_last_success;
+static const char *fb_stage;
+static int fb_error;
 static unsigned feedback_poll(void){
-    if(!remote_beast_mlat_enabled() || !wifi_station_is_connected() ||
-       !__atomic_load_n(&s_connected,__ATOMIC_ACQUIRE))return 0;
+    fb_error=0;
+    fb_stage="mlat_disabled"; if(!remote_beast_mlat_enabled())return 0;
+    fb_stage="wifi_down"; if(!wifi_station_is_connected())return 0;
+    fb_stage="beast_down"; if(!__atomic_load_n(&s_connected,__ATOMIC_ACQUIRE))return 0;
     char host[48]={0},portstr[8]={0},token[65]={0};
     uint16_t unused=0;
     nvs_handle_t n;
-    if(nvs_open("web_cfg",NVS_READONLY,&n)!=ESP_OK)return 0;
+    fb_stage="config_open"; if(nvs_open("web_cfg",NVS_READONLY,&n)!=ESP_OK)return 0;
     size_t len=sizeof(portstr);
-    bool ok=read_destination(n,host,&unused) &&
-        nvs_get_str(n,"mlat_fb_port",portstr,&len)==ESP_OK;
+    bool ok=read_destination(n,host,&unused);
+    esp_err_t port_err=nvs_get_str(n,"mlat_fb_port",portstr,&len);
     nvs_close(n);
-    if(!ok || !portstr[0] || strspn(portstr,"0123456789")!=strlen(portstr))return 0;
+    fb_stage="destination_invalid"; if(!ok)return 0;
+    fb_stage="feedback_disabled"; if(port_err==ESP_ERR_NVS_NOT_FOUND || (port_err==ESP_OK && !portstr[0]))return 0;
+    fb_stage="port_invalid"; if(port_err!=ESP_OK || strspn(portstr,"0123456789")!=strlen(portstr))return 0;
     long port=strtol(portstr,NULL,10);
     if(port<1 || port>65535)return 0;
+    fb_stage="credential_invalid";
     if(device_security_get_secret("mlat_fb_token",token,sizeof(token))!=ESP_OK ||
        strlen(token)!=64 || strspn(token,"0123456789abcdef")!=64){
         volatile char *v=token;for(unsigned i=0;i<sizeof(token);++i)v[i]=0;
         return 0;
     }
+    ++fb_attempts;
     unsigned state=0;
     int fd=-1;
 #ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
     bool lease=false;
 #endif
     struct sockaddr_in target={.sin_family=AF_INET,.sin_port=htons((uint16_t)port)};
+    fb_stage="destination_invalid";
     if(inet_pton(AF_INET,host,&target.sin_addr)!=1)goto done;
     uint32_t ip=ntohl(target.sin_addr.s_addr);
     if(!(ip>>24==10 || ip>>20==0xac1 || ip>>16==0xc0a8))goto done;
+    fb_stage="socket_create";
     fd=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
-    if(fd<0)goto done;
+    if(fd<0){fb_error=errno;goto done;}
 #ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
     char name[16]={0},source_ip[16]={0};
+    fb_stage="vpn_lease";
     if(!remote_wireguard_acquire_route(target.sin_addr.s_addr,name,source_ip))goto done;
     lease=true;
     struct ifreq iface={0};
     struct linger abortive={.l_onoff=1,.l_linger=0};
     struct sockaddr_in source={.sin_family=AF_INET};
-    if(strlen(name)>=sizeof(iface.ifr_name))goto done;
+    fb_stage="vpn_interface"; if(strlen(name)>=sizeof(iface.ifr_name))goto done;
     memcpy(iface.ifr_name,name,strlen(name)+1);
-    if(setsockopt(fd,SOL_SOCKET,SO_LINGER,&abortive,sizeof(abortive))!=0 ||
-       setsockopt(fd,SOL_SOCKET,SO_BINDTODEVICE,&iface,sizeof(iface))!=0 ||
-       inet_pton(AF_INET,source_ip,&source.sin_addr)!=1 ||
-       bind(fd,(struct sockaddr*)&source,sizeof(source))!=0 ||
-       !remote_wireguard_peer_up())goto done;
+    fb_stage="socket_linger"; if(setsockopt(fd,SOL_SOCKET,SO_LINGER,&abortive,sizeof(abortive))!=0){fb_error=errno;goto done;}
+    fb_stage="socket_interface"; if(setsockopt(fd,SOL_SOCKET,SO_BINDTODEVICE,&iface,sizeof(iface))!=0){fb_error=errno;goto done;}
+    fb_stage="vpn_source"; if(inet_pton(AF_INET,source_ip,&source.sin_addr)!=1)goto done;
+    fb_stage="socket_bind"; if(bind(fd,(struct sockaddr*)&source,sizeof(source))!=0){fb_error=errno;goto done;}
+    fb_stage="vpn_down"; if(!remote_wireguard_peer_up())goto done;
 #endif
+    fb_stage="socket_nonblocking";
     int flags=fcntl(fd,F_GETFL,0);
-    if(flags<0 || fcntl(fd,F_SETFL,flags|O_NONBLOCK)<0)goto done;
+    if(flags<0 || fcntl(fd,F_SETFL,flags|O_NONBLOCK)<0){fb_error=errno;goto done;}
     int64_t deadline=esp_timer_get_time()+2000000LL;
+    fb_stage="tcp_connect";
     if(connect(fd,(struct sockaddr*)&target,sizeof(target))!=0){
-        if(errno!=EINPROGRESS || !feedback_wait(fd,true,deadline))goto done;
+        if(errno!=EINPROGRESS){fb_error=errno;goto done;}
+        fb_stage="tcp_connect_wait";
+        if(!feedback_wait(fd,true,deadline)){fb_error=ETIMEDOUT;goto done;}
+        fb_stage="tcp_connect_result";
         int error=0;socklen_t size=sizeof(error);
-        if(getsockopt(fd,SOL_SOCKET,SO_ERROR,&error,&size)!=0 || error)goto done;
+        if(getsockopt(fd,SOL_SOCKET,SO_ERROR,&error,&size)!=0){fb_error=errno;goto done;}
+        if(error){fb_error=error;goto done;}
     }
+    fb_stage="token_write";
     token[64]='\n';
     size_t sent=0;
     while(sent<65 && feedback_wait(fd,true,deadline)){
@@ -519,19 +540,24 @@ static unsigned feedback_poll(void){
         else if(count==0 || (errno!=EAGAIN && errno!=EWOULDBLOCK && errno!=EINTR))break;
     }
     if(sent!=65)goto done;
+    fb_stage="reply_missing_or_invalid";
     char reply[32]={0};size_t got=0;
     while(got<sizeof(reply)-1 && feedback_wait(fd,false,deadline)){
         int count=recv(fd,reply+got,sizeof(reply)-1-got,0);
         if(count>0){got+=(size_t)count;if(memchr(reply,'\n',got))break;}
         else if(count==0 || (errno!=EAGAIN && errno!=EWOULDBLOCK && errno!=EINTR))break;
     }
+    bool valid=true;
     if(!strcmp(reply,"synchronized\n"))state=1;
     else if(!strcmp(reply,"synchronizing\n"))state=2;
     else if(!strcmp(reply,"disconnected\n"))state=3;
+    else if(strcmp(reply,"unknown\n"))valid=false;
 #ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
-    if(!remote_wireguard_peer_up())state=0;
+    if(!remote_wireguard_peer_up()){state=0;valid=false;fb_stage="vpn_down";}
 #endif
+    if(valid){fb_stage="response_ok";++fb_success;fb_last_success=esp_timer_get_time();}
 done:
+    if(strcmp(fb_stage,"response_ok"))++fb_failures;
     {volatile char *v=token;for(unsigned i=0;i<sizeof(token);++i)v[i]=0;}
     if(fd>=0){
 #ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
@@ -544,8 +570,19 @@ done:
 }
 static void feedback_worker(void *arg){
     (void)arg;
+    ESP_LOGI("mlat_feedback","Worker started");
+    const char *previous=NULL;
+    unsigned cycle=0;
     for(;;){
-        feedback_publish(feedback_poll());
+        unsigned state=feedback_poll();
+        feedback_publish(state);
+        ++cycle;
+        if(!previous || strcmp(previous,fb_stage) || (cycle % 6u)==0){
+            long age=fb_last_success?(long)((esp_timer_get_time()-fb_last_success)/1000000LL):-1L;
+            ESP_LOGI("mlat_feedback","stage=%s errno=%d attempts=%lu success=%lu failures=%lu last_success_age_s=%ld state=%u",
+                     fb_stage,fb_error,(unsigned long)fb_attempts,(unsigned long)fb_success,(unsigned long)fb_failures,age,state);
+            previous=fb_stage;
+        }
         vTaskDelay(pdMS_TO_TICKS(10000));
     }
 }

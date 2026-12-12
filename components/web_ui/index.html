@@ -186,7 +186,7 @@ efficiency.</p>
 <p id="mlatStatus" class="small" role="status">Remote synchronization unknown.</p>
 <div class="actions"><button id="mlatToggle" class="primary" type="button" disabled>Enable / Disable MLAT</button></div>
 <p id="mlatSaveNotice" class="small" role="status"></p>
-<div><label for="mlatFbPort">MLAT feedback port (blank disables)</label><input id="mlatFbPort" type="number" min="1" max="65535" placeholder="30016"></div>
+<div><label for="mlatFbPort">MLAT feedback port (blank disables)</label><input id="mlatFbPort" type="number" min="1" max="65535" placeholder="Enter 30016 to enable"></div>
 <div><label for="mlatFbToken">Feedback token (64 lowercase hex characters)</label><input id="mlatFbToken" type="password" autocomplete="off" placeholder="Blank keeps saved token"></div>
 <button id="mlatFbSave" type="button">Save feedback settings</button><p id="mlatFbNotice" class="small" role="status"></p>
 <p class="small">Controls sample-derived timestamps in Beast output, without stopping ADS-B reception or forwarding. Remote synchronization requires explicit feedback from the feeder.</p></div>
@@ -388,7 +388,7 @@ $('beastToggle').addEventListener('click',async ()=>{
 });
 let wifiPasswordSaved=false;
 const wgKeyMask='********';
-const wgKeyIds=['wgPriv','wgPsk','wgPub'];
+const wgKeyIds=['wgPriv','wgPsk','wgPub','mlatFbToken'];
 function displayWgKey(id,saved){
  const el=$(id);el.value='';el.type='password';
  el.dataset.saved=saved?'1':'0';
@@ -511,8 +511,7 @@ async function loadSettings(){
   displayWgKey('wgPriv',!!config.wg_private_configured);
   displayWgKey('wgPsk',!!config.wg_psk_configured);
   $('mlatFbPort').value=config.mlat_fb_port||'';
-  $('mlatFbToken').value='';
-  $('mlatFbToken').placeholder=config.mlat_fb_token_configured?'Saved — blank keeps token':'64 lowercase hex characters';
+  displayWgKey('mlatFbToken',!!config.mlat_fb_token_configured);
 
  }catch(e){
   $('networkSaveNotice').textContent='Unable to load saved settings: '+e.message;
@@ -881,7 +880,18 @@ $('mlatFbSave').addEventListener('click',async()=>{
  if(port && (!/^\d+$/.test(port)||Number(port)<1||Number(port)>65535)){ $('mlatFbNotice').textContent='Invalid port';return; }
  if(token && !/^[0-9a-f]{64}$/.test(token)){ $('mlatFbNotice').textContent='Invalid token';return; }
  const payload={mlat_fb_port:port};if(token)payload.mlat_fb_token=token;
- if(await saveSettings(payload,'mlatFbNotice','Feedback settings saved.')){$('mlatFbToken').value='';}
+ if(await saveSettings(payload,'mlatFbNotice','Feedback settings saved.')){
+   $('mlatFbToken').value='';
+   try{
+    const response=await fetch('/api/config',{cache:'no-store'});
+    if(!response.ok)throw Error('readback failed');
+    const config=await response.json();
+    $('mlatFbPort').value=config.mlat_fb_port||'';
+    displayWgKey('mlatFbToken',!!config.mlat_fb_token_configured);
+    if(token && !config.mlat_fb_token_configured)throw Error('token not confirmed');
+    if(($('mlatFbPort').value||'')!==port)throw Error('port not confirmed');
+   }catch(e){$('mlatFbNotice').textContent='Saved, but unable to verify feedback configuration.';}
+  }
 });
 function renderMlatControl(){
  $('mlatToggle').disabled=mlatSaving||!mlatSupported||!mlatConfigured||typeof mlatEnabled!=='boolean';

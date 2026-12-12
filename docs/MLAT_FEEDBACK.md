@@ -12,3 +12,7 @@ C6 mismatch remains unresolved: verify vendor firmware and exact board revision,
 
 Third-party network INFO messages are suppressed at runtime where supported; warning/error output and explicit local console credentials still require private handling. Do not commit serial captures.
 
+
+## Feedback troubleshooting
+
+The feedback port is blank by default and must be entered explicitly; a placeholder is not a saved setting. A saved token is represented by asterisks, never its actual value. The feedback worker logs sanitized stage names and numeric socket errors, plus configured network attempts, valid replies (including unknown), failed network attempts, and age of the last valid reply (-1 before any reply). Disabled or missing configuration is reported by stage rather than counted as a network attempt. Check the serial output before changing firewall rules. No payloads, addresses or secrets are logged. These changes do not relax VPN binding or route leases.
