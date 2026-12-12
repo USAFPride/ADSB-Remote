@@ -866,10 +866,10 @@ int main(void)
     static modes_icao_cache_t ap_cache;
     uint8_t ap[14]={0};
     ap[0]=20u<<3;
-    uint32_t residue;
-    require(adsbin_modes_crc_syndrome(ap,14,&residue),"Comm-B syndrome");
-    residue^=0xABC123u;
-    ap[11]=(uint8_t)(residue>>16);ap[12]=(uint8_t)(residue>>8);ap[13]=(uint8_t)residue;
+    uint32_t ap_residue;
+    require(adsbin_modes_crc_syndrome(ap,14,&ap_residue),"Comm-B syndrome");
+    ap_residue^=0xABC123u;
+    ap[11]=(uint8_t)(ap_residue>>16);ap[12]=(uint8_t)(ap_residue>>8);ap[13]=(uint8_t)ap_residue;
     require(!modes_transport_validate(&ap_cache,ap,14,1000),"Unknown Comm-B rejected");
     modes_icao_learn(&ap_cache,0xABC123u,1000);
     require(modes_transport_validate(&ap_cache,ap,14,1001),"Known Comm-B accepted");
