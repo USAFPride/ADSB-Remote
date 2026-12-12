@@ -128,6 +128,7 @@ static void rf_diag_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(ms)?pdMS_TO_TICKS(ms):1);
         }
         int64_t woke=esp_timer_get_time();
+        int64_t late_us=woke-deadline;
         deadline=woke+10000000LL;
         usb_rtlsdr_stats_t u = {0};
         static demod1090_stats_t d;
@@ -135,9 +136,10 @@ static void rf_diag_task(void *arg)
         int64_t usb_done=esp_timer_get_time();
         demod1090_get_stats(&d);
         int64_t now_us = esp_timer_get_time();
-        if(woke-sleep_start>10500000LL || now_us-woke>100000LL)
-            ESP_LOGW("diag_timing","sleep_us=%lld usb_snapshot_us=%lld dsp_snapshot_us=%lld",
-                (long long)(woke-sleep_start),(long long)(usb_done-woke),(long long)(now_us-usb_done));
+        if(late_us>500000LL || now_us-woke>100000LL)
+            ESP_LOGW("diag_timing","wake_late_us=%lld sleep_us=%lld usb_snapshot_us=%lld dsp_snapshot_us=%lld stack_free_bytes=%u",
+                (long long)late_us,(long long)(woke-sleep_start),(long long)(usb_done-woke),(long long)(now_us-usb_done),
+                (unsigned)uxTaskGetStackHighWaterMark(NULL));
         if (!previous_us || now_us <= previous_us ||
             d.frames_validated < prev_demod.frames_validated ||
             u.total_bytes < prev_usb.total_bytes) {
@@ -737,6 +739,7 @@ esp_err_t adsbin_app_init(void)
     /* Upstream library INFO logs include deployment addresses. Keep warnings
      * and errors visible; raw serial captures still require local review. */
     esp_log_level_set("esp_netif_handlers",ESP_LOG_WARN);
+    esp_log_level_set("esp_netif_lwip",ESP_LOG_WARN);
     esp_log_level_set("esp_wireguard",ESP_LOG_WARN);
     ESP_LOGI(TAG, "ADSBin booting - ESP-IDF %s", esp_get_idf_version());
     ESP_LOGI(TAG, "chip: %d core(s), silicon rev v%d.%d",

@@ -53,7 +53,7 @@ footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!import
 <div class="operational-heading"><h2>ADSBin</h2><span id="overallHealth" class="state">Checking…</span></div>
 <div class="operational-grid">
 <div><div class="metric-label">Aircraft tracked</div><div class="metric-value" id="aircraft">—</div><div class="small">Mode S only: <span id="modeSOnly">—</span> · ADS-B/ES: <span id="esAircraft">—</span></div></div>
-<div><div class="metric-label">Messages/sec</div><div class="metric-value" id="messageRate">—</div><div class="small">All validated Mode S formats</div></div>
+<div><div class="metric-label">Messages/sec</div><div class="metric-value" id="messageRate">—</div><div class="small">All validated Mode S formats</div><div class="small">ADS-B/sec: <span id="adsbRate">—</span></div></div>
 <div><div class="metric-label">Maximum range since boot</div><div class="metric-value" id="maxRange">—</div></div>
 <div><div class="metric-label">ESP32 chip temperature</div><div class="metric-value" id="temp">—</div><div class="small" id="tempF">—</div><div class="small" id="tempState">Unavailable</div></div>
 </div>
@@ -66,46 +66,7 @@ footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!import
 </div>
 <div class="service-row uptime-row"><span>Uptime</span><span id="uptime">—</span></div>
 </div>
-<details id="rfValidationPanel" class="panel aircraft-panel">
-<summary class="aircraft-heading">
-<span class="aircraft-heading-label">RF / Mode S Validation</span>
-<svg class="aircraft-chevron" viewBox="0 0 24 24"
-width="20" height="20" fill="none" stroke="currentColor"
-stroke-width="2" stroke-linecap="round"
-stroke-linejoin="round" aria-hidden="true">
-<path d="m6 9 6 6 6-6"/>
-</svg>
-</summary>
-<div class="aircraft-panel-body">
-<div class="operational-grid">
-<div>
-<div class="metric-label">Validated frames/sec</div>
-<div class="metric-value" id="rfValidatedRate">&#8212;</div>
-</div>
-<div>
-<div class="metric-label">ADS-B messages/sec</div>
-<div class="metric-value" id="rfAdsbRate">&#8212;</div>
-</div>
-<div>
-<div class="metric-label">Validation yield</div>
-<div class="metric-value" id="rfValidationYield">&#8212;</div>
-</div>
-</div>
-<div class="service-row"><span>Detected preambles</span><span id="rfPreambles">&#8212;</span></div>
-<div class="service-row"><span>Validated frames</span><span id="rfValidated">&#8212;</span></div>
-<div class="service-row"><span>Unsupported DF candidates</span><span id="rfUnsupported">&#8212;</span></div>
-<div class="service-row"><span>Parity rejected (including unknown ICAO)</span><span id="rfCrcFailed">&#8212;</span></div>
-<div class="service-row"><span>Unknown ICAO subset</span><span id="rfUnknownIcao">&#8212;</span></div>
-<div class="service-row"><span>Incomplete candidates</span><span id="rfIncomplete">&#8212;</span></div>
-<div class="service-row"><span>Frames queued</span><span id="rfQueued">&#8212;</span></div>
-<div class="service-row"><span>Frame queue drops</span><span id="rfQueueDrops">&#8212;</span></div>
-<p class="small" id="rfWindow">Collecting recent statistics…</p>
-<p class="small">Counts cover the recent measurement window, not receiver lifetime.
-Unsupported candidates may include genuine Mode S formats
-that are not yet enabled. Validation yield is not RF reception
-efficiency.</p>
-</div>
-</details>
+
 <details id="trackedAircraftPanel" class="panel aircraft-panel" open>
 <summary class="aircraft-heading"><span class="aircraft-heading-label">Tracked aircraft <strong id="trackedAircraftCount" class="aircraft-count">—</strong></span><svg class="aircraft-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
 <div class="aircraft-panel-body">
@@ -240,7 +201,7 @@ function showAuth(configured,msg='') {
   $('otaFile').value='';$('otaFile').disabled=true;$('otaUpload').disabled=true;$('otaConfirm').disabled=true;$('otaNotice').textContent='';$('otaStatus').textContent='Select Check update status.';
   systemDiagData=null;$('systemDownload').disabled=true;$('systemDiagOut').textContent='Select Refresh diagnostics.';$('systemReboot').disabled=false;$('systemRebootNotice').textContent='';
  authenticated=false;
- resetRfValidation();
+ resetMessageRates();
  resetAircraftMap();
  if(polling){clearInterval(polling);polling=null;}
  setupMode=!configured;
@@ -925,55 +886,28 @@ $('mlatToggle').addEventListener('click',async()=>{
  }
 });
 let rfHistory=[];
-const RF_HISTORY_MAX=8;
-const rfFields={
- rfUnknownIcao:'unknown_icao',
- rfPreambles:'preambles',
- rfValidated:'frames_validated',
- rfUnsupported:'candidates_unsupported_df',
- rfCrcFailed:'candidates_crc_failed',
- rfIncomplete:'candidates_incomplete',
- rfQueued:'frames',
- rfQueueDrops:'frame_queue_drops'
-};
-const rfKeys=[...Object.values(rfFields),'adsb_validated'];
-function rfCounterValid(value){
- return Number.isSafeInteger(value)&&value>=0;
-}
-function resetRfValidation(){
+const rfKeys=['frames_validated','adsb_validated'];
+function resetMessageRates(){
  rfHistory=[];
- for(const id of [...Object.keys(rfFields),'rfValidatedRate','rfAdsbRate','rfValidationYield','messageRate']){
-  $(id).textContent='\u2014';
- }
- $('rfWindow').textContent='Collecting recent statistics…';
+ for(const id of ['messageRate','adsbRate'])$(id).textContent='—';
 }
-function renderRfValidation(d){
+function renderMessageRates(d){
  if(!Number.isFinite(d.uptime_ms)||d.uptime_ms<0||
-    !rfKeys.every(k=>rfCounterValid(d[k]))){
-  resetRfValidation();return;
+    !rfKeys.every(k=>Number.isSafeInteger(d[k])&&d[k]>=0)){
+  resetMessageRates();return;
  }
  const sample={ms:d.uptime_ms};
  for(const k of rfKeys)sample[k]=d[k];
  const last=rfHistory[rfHistory.length-1];
  if(last&&(sample.ms<last.ms||sample.ms-last.ms>10500||
-    rfKeys.some(k=>sample[k]<last[k])))resetRfValidation();
+    rfKeys.some(k=>sample[k]<last[k])))resetMessageRates();
  else if(last&&sample.ms===last.ms)return;
  rfHistory.push(sample);
- // With 3-second polling, keep the oldest point still within 10.5 seconds.
- // Report the true interval rather than extrapolating counts.
- while(rfHistory.length>1&&(rfHistory.length>RF_HISTORY_MAX||sample.ms-rfHistory[0].ms>10500))rfHistory.shift();
+ while(rfHistory.length>1&&(rfHistory.length>8||sample.ms-rfHistory[0].ms>10500))rfHistory.shift();
  const prior=rfHistory[0],seconds=(sample.ms-prior.ms)/1000;
  if(seconds<=0)return;
- const delta=k=>sample[k]-prior[k];
- for(const [id,key] of Object.entries(rfFields))$(id).textContent=fmt(delta(key));
- const rate=String(Math.round(delta('frames_validated')/seconds));
- $('rfValidatedRate').textContent=rate;
- $('messageRate').textContent=rate;
- $('rfAdsbRate').textContent=String(Math.round(delta('adsb_validated')/seconds));
- $('rfValidationYield').textContent=delta('preambles')>0&&
-  delta('frames_validated')<=delta('preambles')
-  ?(100*delta('frames_validated')/delta('preambles')).toFixed(2)+'%':'\u2014';
- $('rfWindow').textContent='Last '+seconds.toFixed(1)+' seconds';
+ $('messageRate').textContent=String(Math.round((sample.frames_validated-prior.frames_validated)/seconds));
+ $('adsbRate').textContent=String(Math.round((sample.adsb_validated-prior.adsb_validated)/seconds));
 }
 
 function serviceStatus(id,tone,label){
@@ -983,7 +917,7 @@ function serviceStatus(id,tone,label){
  el.querySelector('.service-text').textContent=label;
 }
 function dashboardUnavailable(){
- resetRfValidation();
+ resetMessageRates();
  if(!$('map').hidden){clearAircraftMapSnapshot();$('mapStatus').textContent='Receiver status unavailable.';}
  wgSupported=false;$('wgEnable').disabled=true;$('wgRuntimeStatus').textContent='Status unavailable';
   for(const id of ['receiverHealth','wifiHealth','wgHealth','beastHealth','dashboardMlat'])serviceStatus(id,'muted','Unknown');
@@ -1028,7 +962,7 @@ async function refresh(){
   }
   const days=Math.floor(d.uptime_s/86400);
   $('uptime').textContent=(days?days+'d ':'')+Math.floor(d.uptime_s%86400/3600)+'h '+Math.floor(d.uptime_s%3600/60)+'m';
-  renderRfValidation(d);
+  renderMessageRates(d);
   $('maxRange').textContent=Number.isFinite(d.peak_range_nm)?d.peak_range_nm.toFixed(0)+' NM':'—';
   serviceStatus('receiverHealth',!d.usb_present?'bad':!d.streaming?'bad':d.pll_locked===false?'bad':d.pll_locked!==true?'warn':'good',
     !d.usb_present?'Not detected':!d.streaming?'Stopped':d.pll_locked===false?'PLL not locked':d.pll_locked!==true?'Streaming · lock unknown':'Streaming');

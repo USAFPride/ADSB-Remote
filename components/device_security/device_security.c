@@ -98,11 +98,11 @@ esp_err_t device_security_init(void) {
         if(e==ESP_OK) e=nvs_commit(n);
     } else if(e==ESP_OK && len!=sizeof(vault_key)) e=ESP_ERR_INVALID_SIZE;
     nvs_close(n);
-    if(e!=ESP_OK) return e;
+    if(e!=ESP_OK) { wipe(vault_key,sizeof(vault_key)); return e; }
     account_t a={0};
     e=account_read(&a);
     wipe(&a,sizeof(a));
-    if(e!=ESP_OK && e!=ESP_ERR_NVS_NOT_FOUND) return e;
+    if(e!=ESP_OK && e!=ESP_ERR_NVS_NOT_FOUND) { wipe(vault_key,sizeof(vault_key)); return e; }
     configured=e==ESP_OK;
     /* Explicitly discard legacy plaintext bench settings on first upgrade.
      * NVS logical deletion is not a physical erase; use test credentials. */
@@ -121,7 +121,7 @@ esp_err_t device_security_init(void) {
         crypt(false,"selftest",nonce,enc,enc_len,dec,sizeof(dec),&dec_len)==ESP_OK &&
         dec_len==4 && memcmp(dec,"test",4)==0;
     wipe(hash,sizeof(hash)); wipe(dec,sizeof(dec)); wipe(enc,sizeof(enc));
-    if(!good) { ESP_LOGE(TAG,"Crypto backend unavailable; provisioning disabled"); return ESP_FAIL; }
+    if(!good) { wipe(vault_key,sizeof(vault_key)); ESP_LOGE(TAG,"Crypto backend unavailable; provisioning disabled"); return ESP_FAIL; }
     ready=true;
     return ESP_OK;
 }
@@ -218,8 +218,8 @@ esp_err_t device_security_get_secret(const char *name,char *out,size_t size) {
         wipe(blob,sizeof(blob));
     } else e=ESP_ERR_INVALID_ARG;
     if(e==ESP_OK) {
-        if(!len || len>sizeof(clear) || clear[len-1]!=0 || strlen((char*)clear)+1>size) e=ESP_ERR_INVALID_SIZE;
-        else memcpy(out,clear,strlen((char*)clear)+1);
+        if(!len || len>sizeof(clear) || clear[len-1]!=0 || len>size || memchr(clear,0,len-1)) e=ESP_ERR_INVALID_SIZE;
+        else memcpy(out,clear,len);
     }
     wipe(clear,sizeof(clear));
     xSemaphoreGive(lock);

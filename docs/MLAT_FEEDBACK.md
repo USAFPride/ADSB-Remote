@@ -16,3 +16,5 @@ Third-party network INFO messages are suppressed at runtime where supported; war
 ## Feedback troubleshooting
 
 The feedback port is blank by default and must be entered explicitly; a placeholder is not a saved setting. A saved token is represented by asterisks, never its actual value. The feedback worker logs sanitized stage names and numeric socket errors, plus configured network attempts, valid replies (including unknown), failed network attempts, and age of the last valid reply (-1 before any reply). Disabled or missing configuration is reported by stage rather than counted as a network attempt. Check the serial output before changing firewall rules. No payloads, addresses or secrets are logged. These changes do not relax VPN binding or route leases.
+
+The DietPi listener enables SO_REUSEADDR to permit immediate restart after completed TCP connections. This does not enable concurrent listeners or change authentication. Existing installations should update the script before restarting; sockets from an older version can still delay the first restart.

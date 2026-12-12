@@ -53,6 +53,11 @@ class Handler(socketserver.StreamRequestHandler):
         except OSError:
             pass
 
+class FeedbackServer(socketserver.TCPServer):
+    # Permit immediate restart after completed connections; not SO_REUSEPORT.
+    allow_reuse_address = True
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--bind", required=True)
@@ -62,7 +67,7 @@ def main():
     token = os.environ.get("ADSBIN_MLAT_TOKEN", "")
     if not re.fullmatch("[0-9a-f]{64}", token):
         parser.error("ADSBIN_MLAT_TOKEN must contain 64 lowercase hex characters")
-    with socketserver.TCPServer((args.bind, args.port), Handler) as server:
+    with FeedbackServer((args.bind, args.port), Handler) as server:
         server.token = token.encode("ascii")
         server.container = args.container
         server.serve_forever()
