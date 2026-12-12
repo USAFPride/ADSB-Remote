@@ -28,6 +28,7 @@
  */
 
 #include "modes_crc.h"
+#include "position_policy.h"
 #include "modes_decode.h"
 #include "modes_internal.h"
 #include "adsbin_types.h"
@@ -642,8 +643,23 @@ modes_result_t modes_decode_position_cpr(uint32_t icao, const modes_cpr_frame_t 
         return MODES_ERR_NULL_ARG;          // cache not allocated => cannot pair
     }
 
+    if(!icao || icao>=0xFFFFFFu || rx_time_us<0 || frame->surface ||
+        frame->lat_cpr>=131072u || frame->lon_cpr>=131072u){
+        ++g_modes.stats.cpr_rejects;
+        return MODES_ERR_CPR_REJECT;
+    }
+
     // ── Stash this frame into its parity half of the per-ICAO slot. ──────────
     cpr_slot_t *slot = cpr_cache_get_slot(icao, rx_time_us);
+    if((slot->valid_even && slot->even.rx_time_us>rx_time_us) ||
+       (slot->valid_odd && slot->odd.rx_time_us>rx_time_us)){
+        ++g_modes.stats.cpr_rejects;
+        return MODES_ERR_CPR_REJECT;
+    }
+    if(slot->valid_even && (uint64_t)(rx_time_us-slot->even.rx_time_us)>g_modes.cfg.max_cpr_pair_age_us)
+        slot->valid_even=false;
+    if(slot->valid_odd && (uint64_t)(rx_time_us-slot->odd.rx_time_us)>g_modes.cfg.max_cpr_pair_age_us)
+        slot->valid_odd=false;
     if (frame->odd) {
         slot->odd       = *frame;
         slot->odd.rx_time_us = rx_time_us;
@@ -667,7 +683,10 @@ modes_result_t modes_decode_position_cpr(uint32_t icao, const modes_cpr_frame_t 
             // latest_is_odd anchors longitude on whichever frame is newer.
             const bool latest_is_odd = (slot->odd.rx_time_us >= slot->even.rx_time_us);
             double lat = 0.0, lon = 0.0;
-            if (cpr_global_decode(&slot->even, &slot->odd, latest_is_odd, &lat, &lon) == 0) {
+            if (cpr_global_decode(&slot->even, &slot->odd, latest_is_odd, &lat, &lon) == 0 &&
+                adsbin_position_coordinates_valid(lat,lon) &&
+                (!(ref && ref->valid) || adsbin_position_in_range(lat,lon,ref->lat_deg,ref->lon_deg,
+                                                                  ADSBIN_MAX_POSITION_RANGE_NM))) {
                 *out_lat = lat;
                 *out_lon = lon;
                 g_modes.stats.positions_global++;
@@ -676,6 +695,7 @@ modes_result_t modes_decode_position_cpr(uint32_t icao, const modes_cpr_frame_t 
             // Math rejected the pair (NL mismatch / range): count and fall
             // through to a possible local decode below.
             g_modes.stats.cpr_rejects++;
+            return MODES_ERR_CPR_REJECT;
         } else {
             // The partner is stale; keep the just-stored frame and report so.
             // (We do not clear the stale half — a newer opposite frame may yet
@@ -689,7 +709,8 @@ modes_result_t modes_decode_position_cpr(uint32_t icao, const modes_cpr_frame_t 
     // ── Fall back to LOCAL decode against receiver_ref, if permitted & available. ─
     if (g_modes.cfg.enable_local_cpr && ref != NULL && ref->valid) {
         double lat = 0.0, lon = 0.0;
-        if (cpr_local_decode(frame, ref->lat_deg, ref->lon_deg, &lat, &lon) == 0) {
+        if (cpr_local_decode(frame, ref->lat_deg, ref->lon_deg, &lat, &lon) == 0 &&
+            adsbin_position_in_range(lat,lon,ref->lat_deg,ref->lon_deg,ADSBIN_LOCAL_CPR_RANGE_NM)) {
             *out_lat = lat;
             *out_lon = lon;
             g_modes.stats.positions_local++;

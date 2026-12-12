@@ -107,6 +107,8 @@ static void local_peak(_Atomic uint32_t *peak,uint32_t value)
 }
 static adsbin_pipeline_t s_pipeline;          /**< IQ ring + frame/msg queues.     */
 
+static traffic_handle_t  s_traffic;           /**< Traffic table instance.         */
+
 static void rf_diag_task(void *arg)
 {
     (void)arg;
@@ -237,6 +239,16 @@ static void rf_diag_task(void *arg)
             (unsigned long)beast.queued);
         prev_beast=beast;
 #endif
+        traffic_stats_t pos_stats={0};
+        static uint64_t prev_sanity,prev_range,prev_motion;
+        if(s_traffic && traffic_get_stats(s_traffic,&pos_stats)==ESP_OK){
+            ESP_LOGI("position_diag","invalid=%llu range=%llu motion=%llu",
+                (unsigned long long)(pos_stats.filtered_sanity-prev_sanity),
+                (unsigned long long)(pos_stats.filtered_range-prev_range),
+                (unsigned long long)(pos_stats.filtered_motion-prev_motion));
+            prev_sanity=pos_stats.filtered_sanity;prev_range=pos_stats.filtered_range;
+            prev_motion=pos_stats.filtered_motion;
+        }
         ESP_LOGI("memory_diag",
                  "internal_free=%u internal_min=%u internal_largest=%u psram_free=%u psram_min=%u psram_largest=%u",
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
@@ -264,7 +276,7 @@ static void rf_diag_task(void *arg)
  *  adsbin_app_init()/adsbin_app_start(); read-only thereafter from the tasks.
  * ─────────────────────────────────────────────────────────────────────────── */
 
-static traffic_handle_t  s_traffic;           /**< Traffic table instance.         */
+
 
 /* Safe snapshot for read-only web telemetry; traffic owns its own lock. */
 static size_t web_ui_aircraft_count(void)

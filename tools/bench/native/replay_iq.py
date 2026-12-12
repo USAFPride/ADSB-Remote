@@ -120,6 +120,7 @@ def main():
             ("contrast 1024","1","0","0","60000000LL","1","1","1024","0"),
             ("contrast 1275","1","0","0","60000000LL","1","1","1275","0"),
             ("progressive recovery","1","0","0","60000000LL","1","1","768","1"),
+            ("weak Comm-B recovery","1","0","0","60000000LL","1","1","768","0"),
         ):
             exe=work/("replay.exe" if os.name=="nt" else "replay")
             subprocess.run([gcc,"-std=c11","-O2","-DADSBIN_REFERENCE_RECOVERY="+recovery,
@@ -127,6 +128,7 @@ def main():
                 "-DMODES_ICAO_TTL_US="+ttl,"-DADSBIN_HEADER_RECOVERY="+header,
                 "-DADSBIN_RECOVERY_NOISE_GATE="+noise,
                 "-DADSBIN_FRAME_CONTRAST_GATE="+noise,
+                "-DADSBIN_AP_WEAK_RECOVERY="+("1" if label=="weak Comm-B recovery" else "0"),
                 "-DADSBIN_CONTRAST_MIN="+threshold,"-DADSBIN_PROGRESSIVE_RECOVERY="+progressive,
                 "-I",str(DEMOD),"-I",str(COMMON/"include"),str(src),
                 str(DEMOD/"demod1090_core.c"),str(COMMON/"modes_crc.c"),
