@@ -476,6 +476,37 @@ static esp_err_t map_receiver_get(httpd_req_t *req)
     return result;
 }
 
+/* Public map health is deliberately allowlisted; never return private status JSON. */
+static esp_err_t map_status_get(httpd_req_t *req)
+{
+    if(!web_auth_public_read(req))return ESP_OK;
+    usb_rtlsdr_status_t receiver={0};
+    bool present=usb_rtlsdr_get_status(&receiver)==ESP_OK && receiver.device_present;
+    wifi_station_snapshot_t station={0};
+    wifi_station_get_snapshot(&station);
+    remote_wireguard_status_t vpn={0};
+    remote_wireguard_get_status(&vpn);
+    remote_beast_stats_t beast={0};
+    remote_beast_get_stats(&beast);
+    char out[512];
+    int n=snprintf(out,sizeof(out),
+        "{\"uptime_s\":%llu,\"usb_present\":%s,\"streaming\":%s,\"pll_locked\":%s,"
+        "\"station_connected\":%s,\"station_connecting\":%s,\"wg_supported\":%s,\"wg_enabled\":%s,\"wg_connected\":%s,"
+        "\"beast_enabled\":%s,\"beast_connected\":%s,\"mlat_timestamps_enabled\":%s,\"mlat_sync\":\"%s\"}",
+        (unsigned long long)(esp_timer_get_time()/1000000ULL),
+        present?"true":"false",receiver.streaming?"true":"false",
+        receiver.pll_lock_known?(receiver.pll_locked?"true":"false"):"null",
+        station.connected?"true":"false",station.connecting?"true":"false",
+        vpn.supported?"true":"false",vpn.enabled?"true":"false",vpn.connected?"true":"false",
+        beast.enabled?"true":"false",beast.connected?"true":"false",
+        remote_beast_mlat_enabled()?"true":"false",remote_beast_mlat_sync());
+    if(n<0 || (size_t)n>=sizeof(out))return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Snapshot overflow");
+    httpd_resp_set_type(req,"application/json; charset=utf-8");
+    httpd_resp_set_hdr(req,"Cache-Control","no-store");
+    httpd_resp_set_hdr(req,"X-Content-Type-Options","nosniff");
+    return httpd_resp_send(req,out,n);
+}
+
 static esp_err_t antenna_get(httpd_req_t *req)
 {
     if(!web_auth_require(req))return ESP_OK;
@@ -605,7 +636,7 @@ esp_err_t web_ui_start(size_t (*aircraft_count)(void), traffic_handle_t traffic)
     config.stack_size = 12288;
     /* traffic_iterate/traffic_set_receiver_ref are Core-1-only by contract. */
     config.core_id = 1;
-    config.max_uri_handlers = 28;
+    config.max_uri_handlers = 29;
     config.recv_wait_timeout = 5;
     config.send_wait_timeout = 5;
     config.lru_purge_enable = true;
@@ -622,6 +653,7 @@ esp_err_t web_ui_start(size_t (*aircraft_count)(void), traffic_handle_t traffic)
     const httpd_uri_t api = {.uri="/api/status", .method=HTTP_GET, .handler=web_ui_status_get};
     const httpd_uri_t aircraft = {.uri="/api/aircraft", .method=HTTP_GET, .handler=aircraft_get};
     const httpd_uri_t map_receiver = {.uri="/api/map/receiver", .method=HTTP_GET, .handler=map_receiver_get};
+    const httpd_uri_t map_status = {.uri="/api/map/status", .method=HTTP_GET, .handler=map_status_get};
     const httpd_uri_t antenna_read = {.uri="/api/antenna", .method=HTTP_GET, .handler=antenna_get};
     const httpd_uri_t antenna_write = {.uri="/api/antenna", .method=HTTP_POST, .handler=antenna_post};
     const httpd_uri_t mlat_write = {.uri="/api/mlat", .method=HTTP_POST, .handler=mlat_post};
@@ -631,6 +663,7 @@ esp_err_t web_ui_start(size_t (*aircraft_count)(void), traffic_handle_t traffic)
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &api);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &aircraft);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &map_receiver);
+    if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &map_status);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &antenna_read);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &antenna_write);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &mlat_write);

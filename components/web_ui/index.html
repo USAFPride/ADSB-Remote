@@ -34,7 +34,7 @@ pre{overflow:auto;color:#91cfbb;font-size:12px;line-height:1.6}section[hidden]{d
 footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!important}
 .operational-panel{padding:20px 24px}.operational-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}.operational-heading h2{margin:0;font-size:19px}.operational-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 18px;margin:22px 0}.metric-label{font-size:13px;color:#a9b8ce}.metric-value{font-size:25px;font-weight:750;margin-top:6px;font-variant-numeric:tabular-nums}.service-list{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:18px 10px;border-top:1px solid #34445d;border-bottom:1px solid #34445d;padding:20px 0}.service-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 0;font-size:14px}.service{display:flex;flex-direction:column;align-items:center;gap:7px;text-align:center;min-width:0}.service-icon{display:inline-flex;flex-shrink:0}.service-icon svg{width:23px;height:23px;display:block}.service-name{font-size:14px;font-weight:700;color:#e7edf7}.service-text{font-size:12px;line-height:1.4;color:#c0cde0;overflow-wrap:anywhere}.service.warn .service-text,.service.bad .service-text{color:inherit}@media(max-width:600px){.service-list{display:flex;flex-wrap:wrap;justify-content:center;gap:18px 0}.service{flex:0 0 33.333%;padding:0 5px}}.service.good{color:#85e3bd}.service.warn{color:#e6be68}.service.bad{color:#ffafbc}.service.muted{color:#93a7c4}.state.warn{background:#40351e;color:#e6be68}.uptime-row{padding:18px 0 0}.uptime-row span:last-child{font-variant-numeric:tabular-nums}@media(max-width:480px){.operational-panel{padding:16px}.metric-value{font-size:23px}.service-row{font-size:13px}}
 .aircraft-heading{display:flex;align-items:center;justify-content:space-between;gap:14px;cursor:pointer;list-style:none}.aircraft-heading::-webkit-details-marker{display:none}.aircraft-heading:focus-visible{outline:2px solid #5687c3;outline-offset:5px;border-radius:4px}.aircraft-heading-label{display:flex;align-items:center;gap:14px;font-size:18px;font-weight:700}.aircraft-count{font-size:29px;font-weight:750;font-variant-numeric:tabular-nums}.aircraft-chevron{flex-shrink:0;color:#93a7c4;transform:rotate(-90deg)}.aircraft-panel[open]>.aircraft-heading .aircraft-chevron{transform:rotate(0deg)}.aircraft-panel-body{margin-top:14px}
-.map-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}.map-toolbar button{background:#1c3452;color:#e7edf7;border:1px solid #49729e;border-radius:7px;padding:9px 12px;cursor:pointer}.map-toolbar button:disabled{opacity:.45;cursor:default}.map-viewport{position:relative;height:clamp(320px,65vh,690px);overflow:hidden;background-color:#0c1726;background-image:linear-gradient(#223146 1px,transparent 1px),linear-gradient(90deg,#223146 1px,transparent 1px);background-size:64px 64px;border:1px solid #34445d;border-radius:10px;touch-action:none;cursor:grab}.map-viewport.dragging{cursor:grabbing}.map-layer{position:absolute;inset:0;pointer-events:none}.map-tile{position:absolute;width:256px;height:256px;max-width:none;opacity:.72;filter:brightness(.78) saturate(.65);user-select:none}.map-marker{position:absolute;transform:translate(-50%,-50%);width:30px;height:30px;pointer-events:auto;border:0;background:none;padding:0;cursor:pointer;color:inherit}.map-marker svg{width:30px;height:30px;filter:drop-shadow(0 1px 2px #000);display:block}.map-marker:focus-visible{outline:2px solid white;border-radius:5px}.map-receiver{position:absolute;transform:translate(-50%,-50%);width:13px;height:13px;border:2px solid #fff;border-radius:50%;background:#3187df;box-shadow:0 0 0 3px #3187df66;pointer-events:none}.map-attribution{position:absolute;right:0;bottom:0;background:#101b2bea;padding:4px 7px;color:#d6e1ef;font-size:11px;z-index:2}.map-attribution a{color:#c9e3ff}.map-legend{display:flex;flex-wrap:wrap;gap:9px 16px;margin-top:12px;font-size:12px;color:#b8c9e1}.map-legend span{display:inline-flex;align-items:center;gap:6px}.map-legend i{width:10px;height:10px;border-radius:50%;display:inline-block}.map-selection{min-height:1.3em;margin-top:10px;font-size:26px;font-weight:700}.map-north{position:absolute;left:10px;top:10px;color:#fff;background:#101b2bd9;padding:4px 8px;border-radius:5px;font-size:12px;pointer-events:none}
+.map-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}.map-toolbar button{background:#1c3452;color:#e7edf7;border:1px solid #49729e;border-radius:7px;padding:9px 12px;cursor:pointer}.map-toolbar button:disabled{opacity:.45;cursor:default}.map-viewport{position:relative;height:clamp(320px,65vh,690px);overflow:hidden;background-color:#0c1726;background-image:linear-gradient(#223146 1px,transparent 1px),linear-gradient(90deg,#223146 1px,transparent 1px);background-size:64px 64px;border:1px solid #34445d;border-radius:10px;touch-action:none;cursor:grab}.map-viewport.dragging{cursor:grabbing}.map-layer{position:absolute;inset:0;pointer-events:none}.map-tile{position:absolute;width:256px;height:256px;max-width:none;opacity:.72;filter:brightness(.78) saturate(.65);user-select:none}.map-marker{position:absolute;transform:translate(-50%,-50%);width:30px;height:30px;pointer-events:auto;border:0;background:none;padding:0;cursor:pointer;color:inherit}.map-marker svg{width:30px;height:30px;filter:drop-shadow(0 1px 2px #000);display:block}.map-marker:focus-visible{outline:2px solid white;border-radius:5px}.map-receiver{position:absolute;transform:translate(-50%,-50%);width:13px;height:13px;border:2px solid #fff;border-radius:50%;background:#3187df;box-shadow:0 0 0 3px #3187df66;pointer-events:none}.map-attribution{position:absolute;right:0;bottom:0;background:#101b2bea;padding:4px 7px;color:#d6e1ef;font-size:11px;z-index:2}.map-attribution a{color:#c9e3ff}.map-legend{display:flex;flex-wrap:wrap;gap:9px 16px;margin-top:12px;font-size:12px;color:#b8c9e1}.map-legend span{display:inline-flex;align-items:center;gap:6px}.map-legend i{width:10px;height:10px;border-radius:50%;display:inline-block}.map-selection{min-height:1.3em;margin-top:10px;font-size:26px;font-weight:700}.map-north{position:absolute;left:10px;top:10px;color:#fff;background:#101b2bd9;padding:4px 8px;border-radius:5px;font-size:12px;pointer-events:none}
 .map-radar-tile{position:absolute;width:256px;height:256px;max-width:none;opacity:.5;user-select:none}.map-radar-status{font-size:12px;color:#b8c9e1;margin-top:8px}
 .map-range-rings{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}.map-range-ring{fill:none;stroke:#e0e7f1;stroke-opacity:.7;stroke-width:1.2;stroke-dasharray:5 4}.map-range-label{fill:#f0f5fc;font-size:11px;font-weight:600;text-anchor:middle;paint-order:stroke;stroke:#101b2b;stroke-width:3px;stroke-linejoin:round}
 </style>
@@ -58,14 +58,14 @@ footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!import
 <div><div class="metric-label">Maximum range since boot</div><div class="metric-value" id="maxRange">—</div></div>
 <div><div class="metric-label">ESP32 chip temperature</div><div class="metric-value" id="temp">—</div><div class="small" id="tempF">—</div><div class="small" id="tempState">Unavailable</div></div>
 </div>
-<div class="service-list" role="status">
+<div id="privateStatusHome"></div><div id="compactStatus"><div class="service-list" role="status">
 <div id="wifiHealth" class="service muted"><span class="service-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0"/><circle cx="12" cy="20" r=".8" fill="currentColor"/></svg></span><span class="service-name">Wi-Fi</span><span class="service-text">Unknown</span></div>
 <div id="wgHealth" class="service muted"><span class="service-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 8 3v6c0 4.5-3.4 7.5-8 9-4.6-1.5-8-4.5-8-9V6z"/><rect x="9" y="10" width="6" height="5" rx="1"/><path d="M10 10V8a2 2 0 0 1 4 0v2"/></svg></span><span class="service-name">VPN</span><span class="service-text">Unknown</span></div>
 <div id="receiverHealth" class="service muted"><span class="service-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5a10 10 0 0 0 0 14m14-14a10 10 0 0 1 0 14M8 8a5.7 5.7 0 0 0 0 8m8-8a5.7 5.7 0 0 1 0 8"/><circle cx="12" cy="12" r="1.5"/></svg></span><span class="service-name">RF</span><span class="service-text">Unknown</span></div>
 <div id="beastHealth" class="service muted"><span class="service-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="2" y="16" width="6" height="5" rx="1"/><rect x="16" y="16" width="6" height="5" rx="1"/><path d="M12 8v4m-7 4v-4h14v4"/></svg></span><span class="service-name">Beast</span><span class="service-text">Unknown</span></div>
 <div id="dashboardMlat" class="service muted"><span class="service-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="m12 12 8-8M12 3v2m0 14v2M3 12h2m14 0h2"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg></span><span class="service-name">MLAT</span><span class="service-text">Unknown</span></div>
 </div>
-<div class="service-row uptime-row"><span>Uptime</span><span id="uptime">—</span></div>
+<div class="service-row uptime-row"><span>Uptime</span><span id="uptime">—</span></div></div>
 </div>
 
 <details id="trackedAircraftPanel" class="panel aircraft-panel" open>
@@ -80,10 +80,10 @@ footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!import
 </details>
 </section>
 <div id="privateMapHome" hidden></div><section id="map" hidden>
-<div class="panel"><h2 id="mapTitle">Live aircraft map</h2>
-<div class="map-toolbar"><button id="mapZoomIn" type="button" aria-label="Zoom in">+</button><button id="mapZoomOut" type="button" aria-label="Zoom out">−</button><button id="mapCenter" type="button">Center receiver</button><button id="mapRingsToggle" type="button" aria-pressed="true">Hide range rings</button><button id="mapRadarToggle" type="button" title="Radar imagery is downloaded directly from Iowa Environmental Mesonet and discloses the viewed region. Not for flight planning." aria-pressed="true">Hide radar</button></div>
+<div class="panel"><div id="publicStatusHome" hidden></div><h2 id="mapTitle">Live aircraft map</h2>
 <div id="mapViewport" class="map-viewport" aria-label="Live aircraft positions"><div id="mapTileLayer" class="map-layer" aria-hidden="true"></div><div id="mapRadarLayer" class="map-layer" aria-hidden="true"></div><svg id="mapRangeRings" class="map-range-rings" aria-hidden="true"></svg><div id="mapMarkers" class="map-layer"></div><div class="map-north">↑ N</div><div id="mapAttribution" class="map-attribution" hidden>© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener noreferrer">Report issue</a></div></div>
 <div id="mapAircraftLegend" class="map-legend"><span><i style="background:#5edb9c"></i>Below 5k ft</span><span><i style="background:#a5e65b"></i>5–10k ft</span><span><i style="background:#ffe16c"></i>10–15k ft</span><span><i style="background:#ffb84d"></i>15–20k ft</span><span><i style="background:#ff795b"></i>20–25k ft</span><span><i style="background:#f45da6"></i>25–30k ft</span><span><i style="background:#bfa0ff"></i>30–35k ft</span><span><i style="background:#849bff"></i>35–40k ft</span><span><i style="background:#56d9f4"></i>40k+ ft</span><span><i style="background:#aeb8ca"></i>Unknown altitude</span><span><i style="background:#3187df"></i>Receiver</span></div>
+<div class="map-toolbar"><button id="mapZoomIn" type="button" aria-label="Zoom in">+</button><button id="mapZoomOut" type="button" aria-label="Zoom out">−</button><button id="mapCenter" type="button">Center receiver</button><button id="mapRingsToggle" type="button" aria-pressed="true">Hide range rings</button><button id="mapRadarToggle" type="button" title="Radar imagery is downloaded directly from Iowa Environmental Mesonet and discloses the viewed region. Not for flight planning." aria-pressed="true">Hide radar</button></div>
 <p id="mapRadarStatus" class="map-radar-status" role="status" hidden></p><p id="mapStatus" class="small" role="status">Waiting for aircraft positions…</p><p id="mapSelection" class="small map-selection">Select an aircraft to see its callsign and altitude.</p>
 </div></section>
 <section id="network" hidden>
@@ -182,6 +182,7 @@ function showPublicRadar(){
  stopPublicRadar();resetAircraftMap();
  $('authGate').hidden=true;$('app').hidden=true;$('state').hidden=true;
  $('landingLogin').hidden=false;$('landingLogin').textContent=setupMode?'Initialize':'Login';
+ $('publicStatusHome').append($('compactStatus'));$('publicStatusHome').hidden=false;resetCompactStatus();
  $('publicRadar').append($('map'));$('publicRadar').hidden=false;$('map').hidden=false;
  $('mapTitle').textContent='Live aircraft map';$('mapAircraftLegend').hidden=false;$('mapSelection').hidden=false;$('mapStatus').hidden=false;
  $('mapCenter').textContent='Center receiver';mapZoom=8;
@@ -207,7 +208,7 @@ function showAuth(configured,msg='') {
  setupMode=!configured;
  $('app').hidden=true;$('authGate').hidden=false;
  $('authTitle').textContent=setupMode?'Initialize ADSBin':'ADSBin login';
- $('authHelp').textContent=setupMode?'Create an administrator password (12–63 printable ASCII characters). The AP remains open; HTTP traffic is unencrypted.':'Enter your device password. Use trusted local networks only.';
+ $('authHelp').textContent=setupMode?'Create an administrator password (12–63 printable ASCII characters). The setup AP is protected; HTTP traffic is unencrypted.':'Enter your device password. Use trusted local networks only.';
  $('authConfirmRow').hidden=!setupMode;
  $('authConfirm').required=setupMode;
  $('authPass').autocomplete=setupMode?'new-password':'current-password';
@@ -219,6 +220,7 @@ function showAuth(configured,msg='') {
 }
 function showApp(){
  stopPublicRadar();resetAircraftMap();
+ $('privateStatusHome').after($('compactStatus'));$('publicStatusHome').hidden=true;resetCompactStatus();
  $('publicRadar').hidden=true;$('privateMapHome').after($('map'));
  $('map').hidden=true;$('mapTitle').textContent='Live aircraft map';$('mapAircraftLegend').hidden=false;$('mapSelection').hidden=false;$('mapStatus').hidden=false;$('mapCenter').textContent='Center receiver';
  $('app').querySelectorAll('section').forEach(s=>s.hidden=s.id!=='dashboard');
@@ -593,14 +595,9 @@ function clearMapRadar(){
 }
 function updateMapRadarStatus(){
  if(!mapRadarEnabled||!mapViewVisible())return;
- const nodes=[...mapRadarNodes.values()];
- const loaded=nodes.filter(img=>img.dataset.state==='loaded').length;
- const failed=nodes.filter(img=>img.dataset.state==='failed').length;
- const stamp=new Date(mapRadarFrame).toISOString().slice(11,16)+' UTC';
  const status=$('mapRadarStatus');status.hidden=false;
- status.textContent='NEXRAD · Iowa Environmental Mesonet · requested '+stamp+
- (failed?' · '+failed+' tile(s) unavailable':loaded===nodes.length&&loaded?' · imagery loaded':' · loading')+
- ' · Source observation time not verified; not for navigation.';
+ status.textContent='NEXRAD · Iowa Environmental Mesonet';
+ status.title='Source observation time not verified; not for navigation.';
 }
 function renderMapRadar(left,top,w,h){
  if(!mapRadarEnabled){clearMapRadar();return;}
@@ -753,6 +750,7 @@ async function refreshPublicMap(initial){
    else if(!mapCentered){mapSetCenter(PUBLIC_RADAR_CENTER);mapZoom=4;}
   }
   renderAircraftMap();await refreshAircraft();
+  if(session===mapSession&&!authenticated)await refreshPublicStatus(session);
  }finally{publicMapBusy=false;}
 }
 function mapZoomBy(delta){mapZoom=clamp(mapZoom+delta,4,12);renderAircraftMap();}
@@ -915,6 +913,26 @@ function serviceStatus(id,tone,label){
  el.className='service '+tone;
  // Service-specific SVGs remain static; color reflects the live state.
  el.querySelector('.service-text').textContent=label;
+}
+function resetCompactStatus(){
+ for(const id of ['receiverHealth','wifiHealth','wgHealth','beastHealth','dashboardMlat'])serviceStatus(id,'muted','Unknown');
+ $('uptime').textContent='—';
+}
+async function refreshPublicStatus(session){
+ try{
+  const r=await fetch('/api/map/status',{cache:'no-store'});if(!r.ok)throw Error('Status unavailable');
+  const d=await r.json();if(authenticated||session!==mapSession)return;
+  if(!Number.isFinite(d.uptime_s))throw Error('Invalid status');
+  const days=Math.floor(d.uptime_s/86400);
+  $('uptime').textContent=(days?days+'d ':'')+Math.floor(d.uptime_s%86400/3600)+'h '+Math.floor(d.uptime_s%3600/60)+'m';
+  serviceStatus('wifiHealth',d.station_connected?'good':d.station_connecting?'warn':'bad',d.station_connected?'Connected':d.station_connecting?'Connecting':'Disconnected');
+  serviceStatus('wgHealth',!d.wg_supported||!d.wg_enabled?'muted':d.wg_connected?'good':'warn',!d.wg_supported?'Unavailable':!d.wg_enabled?'Disabled':d.wg_connected?'Connected':'Connecting');
+  serviceStatus('receiverHealth',!d.usb_present||!d.streaming||d.pll_locked===false?'bad':d.pll_locked!==true?'warn':'good',!d.usb_present?'Not detected':!d.streaming?'Stopped':d.pll_locked===false?'PLL not locked':d.pll_locked!==true?'Streaming · lock unknown':'Streaming');
+  serviceStatus('beastHealth',!d.beast_enabled?'muted':d.beast_connected?'good':'warn',!d.beast_enabled?'Disabled':d.beast_connected?'Connected':'Connecting');
+  const state=d.mlat_timestamps_enabled?d.mlat_sync:'disabled';
+  const labels={synchronized:'Synchronized',synchronizing:'Synchronizing',disconnected:'Disconnected',disabled:'Disabled',unknown:'Sync unknown'};
+  serviceStatus('dashboardMlat',state==='synchronized'?'good':state==='disconnected'?'bad':state==='disabled'?'muted':'warn',labels[state]||labels.unknown);
+ }catch(e){if(!authenticated&&session===mapSession)resetCompactStatus();}
 }
 function dashboardUnavailable(){
  resetMessageRates();
