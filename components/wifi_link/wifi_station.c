@@ -118,7 +118,7 @@ static void station_event(void *arg, esp_event_base_t base, int32_t id, void *da
         s_consecutive_attempts=0;
         wifi_ap_record_t ap = {0};
         if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) s_rssi = ap.rssi;
-        ESP_LOGI(TAG, "STA DHCP IPv4=%s RSSI=%d dBm", s_ip, (int)s_rssi);
+        ESP_LOGI(TAG, "STA DHCP acquired; RSSI=%d dBm", (int)s_rssi);
     }
 }
 
@@ -129,14 +129,14 @@ static void retry_worker(void *arg) {
         uint32_t failures=s_consecutive_attempts;
         uint32_t wait_ms=s_connecting?30000u:(failures<=1?5000u:failures<=3?15000u:failures<=6?30000u:60000u);
         if(s_initialized && s_credentials_ready && !s_connected &&
-           !s_test_running && !s_reconfiguring && !s_scan_busy && !device_security_reset_pending() &&
+           !s_test_running && !s_reconfiguring && !s_scan_busy && !s_provision_busy && !device_security_reset_pending() &&
            (uint32_t)(now-s_last_try_ms) >= wait_ms) {
             /* A stalled DHCP/association attempt is also recoverable. */
             if(s_connecting) {
                 (void)esp_wifi_disconnect(); s_connecting=false;
                 vTaskDelay(pdMS_TO_TICKS(500));
             }
-            if(!s_test_running && !s_reconfiguring && !device_security_reset_pending() && !s_connected) try_connect();
+            if(!s_test_running && !s_reconfiguring && !s_scan_busy && !s_provision_busy && !device_security_reset_pending() && !s_connected) try_connect();
         }
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
@@ -245,7 +245,7 @@ static void station_test_worker(void *arg)
 esp_err_t wifi_station_request_test(void)
 {
     if (!s_initialized) return ESP_ERR_INVALID_STATE;
-    if (s_test_running) return ESP_ERR_INVALID_STATE;
+    if (s_test_running || s_scan_busy || s_provision_busy || s_reconfiguring || device_security_reset_pending()) return ESP_ERR_INVALID_STATE;
     s_test_running = true;
     if (xTaskCreatePinnedToCore(station_test_worker, "wifi_test", 4096, NULL, 4,
                                 NULL, 1) != pdPASS) {
@@ -403,7 +403,7 @@ static void provision_worker(void *arg) {
         provision_status(WIFI_PROVISION_FAILED,"Connection failed. Previous network restored.");
     } else {
         s_credentials_ready=true;s_consecutive_attempts=0;
-        provision_status(WIFI_PROVISION_SAVED,"Connected. Credentials securely saved.");
+        provision_status(WIFI_PROVISION_SAVED,"Connected. Credentials saved to device vault.");
         ESP_LOGI(TAG,"New upstream Wi-Fi verified and saved");
     }
     memset(&previous,0,sizeof(previous));

@@ -101,9 +101,7 @@ bool web_auth_local(httpd_req_t *r,bool ap_only) {
     }
     if(!ap_only && device_security_configured() && remote_wireguard_management_allowed(peer,local)) return true;
     if(!ap_only && device_security_configured() && on_interface("WIFI_STA_DEF",peer,local)) return true;
-    char p[INET_ADDRSTRLEN]={0},l[INET_ADDRSTRLEN]={0};
-    inet_ntop(AF_INET,&peer,p,sizeof(p)); inet_ntop(AF_INET,&local,l,sizeof(l));
-    ESP_LOGW("web_auth","Rejected management peer=%s local=%s AP-only=%d",p,l,ap_only);
+    ESP_LOGW("web_auth","Rejected management request AP-only=%d",ap_only);
     return false;
 }
 void web_auth_headers(httpd_req_t *r) {
@@ -193,17 +191,26 @@ static bool public_route(httpd_req_t *r,bool ap_only,bool post) {
 bool web_auth_public_read(httpd_req_t *r) {
     return r->method == HTTP_GET && public_route(r,false,false);
 }
+static void wipe_bytes(void *p,size_t n) {
+    volatile unsigned char *v=p;
+    while(n--)*v++=0;
+}
+static void wipe_json(cJSON *root) {
+    if(root)for(cJSON *v=root->child;v;v=v->next)
+        if(cJSON_IsString(v)&&v->valuestring)wipe_bytes(v->valuestring,strlen(v->valuestring));
+    cJSON_Delete(root);
+}
 static cJSON *read_json(httpd_req_t *r) {
     char body[400]={0};
     if(r->content_len<2||r->content_len>=sizeof(body)) return NULL;
     int got=0;
     while(got<r->content_len) {
         int n=httpd_req_recv(r,body+got,r->content_len-got);
-        if(n<=0) { memset(body,0,sizeof(body)); return NULL; }
+        if(n<=0) { wipe_bytes(body,sizeof(body)); return NULL; }
         got+=n;
     }
     cJSON *root=cJSON_Parse(body);
-    memset(body,0,sizeof(body));
+    wipe_bytes(body,sizeof(body));
     if(!cJSON_IsObject(root)) { cJSON_Delete(root); return NULL; }
     return root;
 }
@@ -230,7 +237,7 @@ static esp_err_t setup(httpd_req_t *r) {
     const char *pass=root?field(root,"password"):NULL,*confirm=root?field(root,"confirm"):NULL;
     bool valid=device_security_valid_password(pass)&&confirm&&!strcmp(pass,confirm);
     esp_err_t e=valid?device_security_set_password(pass):ESP_ERR_INVALID_ARG;
-    cJSON_Delete(root);
+    wipe_json(root);
     if(!valid) return bad(r,"Passwords must match: 12-63 printable ASCII characters");
     if(e!=ESP_OK) return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Secure setup failed");
     memset(sessions,0,sizeof(sessions));
@@ -253,7 +260,7 @@ static esp_err_t login(httpd_req_t *r) {
     cJSON *root=read_json(r);
     const char *pass=root?field(root,"password"):NULL;
     bool ok=device_security_check_password(pass);
-    cJSON_Delete(root);
+    wipe_json(root);
     if(!ok) { fail_login(); httpd_resp_set_status(r,"401 Unauthorized"); return httpd_resp_sendstr(r,"Incorrect password"); }
     invalid_attempts=0; next_login=0;
     uint32_t peer,local;
@@ -289,7 +296,7 @@ static esp_err_t change(httpd_req_t *r) {
     bool correct=device_security_check_password(old);
     bool valid=device_security_valid_password(pass)&&confirm&&!strcmp(pass,confirm);
     esp_err_t e=correct&&valid?device_security_set_password(pass):ESP_ERR_INVALID_ARG;
-    cJSON_Delete(root);
+    wipe_json(root);
     if(!correct) {fail_login();return forbidden(r,"Incorrect current password");}
     if(!valid) return bad(r,"Passwords must match: 12-63 printable ASCII characters");
     if(e!=ESP_OK) return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Could not save password");

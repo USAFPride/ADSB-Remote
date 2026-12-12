@@ -164,6 +164,36 @@ bool device_security_check_password(const char *pass) {
     wipe(&a,sizeof(a)); wipe(digest,sizeof(digest));
     return correct;
 }
+/* A separate random per-device setup credential; never emit automatically.
+ * Available before account claim. Physical UART is a trusted interface. */
+esp_err_t device_security_setup_ap_code(char *out,size_t size) {
+    if(!out || size<33u)return ESP_ERR_INVALID_ARG;
+    memset(out,0,size);
+    if(!device_security_ready())return ESP_ERR_INVALID_STATE;
+    uint8_t random[16]={0};
+    xSemaphoreTake(lock,portMAX_DELAY);
+    nvs_handle_t n;
+    esp_err_t e=nvs_open(VAULT_NS,NVS_READWRITE,&n);
+    if(e==ESP_OK){
+        size_t len=sizeof(random);
+        e=nvs_get_blob(n,"ap_seed",random,&len);
+        if(e==ESP_ERR_NVS_NOT_FOUND){
+            esp_fill_random(random,sizeof(random));
+            e=nvs_set_blob(n,"ap_seed",random,sizeof(random));
+            if(e==ESP_OK)e=nvs_commit(n);
+        }else if(e==ESP_OK && len!=sizeof(random))e=ESP_ERR_INVALID_SIZE;
+        nvs_close(n);
+    }
+    if(e==ESP_OK){
+        static const char hex[]="0123456789abcdef";
+        for(unsigned i=0;i<sizeof(random);++i){
+            out[2u*i]=hex[random[i]>>4];out[2u*i+1u]=hex[random[i]&15u];
+        }
+    }
+    wipe(random,sizeof(random));
+    xSemaphoreGive(lock);
+    return e;
+}
 static bool secret_name(const char *name) {
     return name && (!strcmp(name,"wifi_pass") || !strcmp(name,"wg_private") || !strcmp(name,"wg_psk"));
 }

@@ -76,13 +76,13 @@ static void wifi_ap_event_handler(void *arg, esp_event_base_t base,
     switch (id) {
     case WIFI_EVENT_AP_STACONNECTED: {
         const wifi_event_ap_staconnected_t *e = (const wifi_event_ap_staconnected_t *)data;
-        ESP_LOGI(TAG, "station joined: " MACSTR " (aid %u)", MAC2STR(e->mac), e->aid);
+        ESP_LOGI(TAG, "station joined (aid %u)", e->aid);
         s_ap_up = true;   /* Association proves the AP is live. */
         break;
     }
     case WIFI_EVENT_AP_STADISCONNECTED: {
         const wifi_event_ap_stadisconnected_t *e = (const wifi_event_ap_stadisconnected_t *)data;
-        ESP_LOGI(TAG, "station left: " MACSTR " (aid %u)", MAC2STR(e->mac), e->aid);
+        ESP_LOGI(TAG, "station left (aid %u)", e->aid);
         break;
     }
     default:
@@ -197,8 +197,13 @@ esp_err_t wifi_link_start_ap(const wifi_link_ap_cfg_t *cfg)
     memcpy(wc.ap.ssid, ssid, ssid_len);
     wc.ap.ssid_len       = (uint8_t)ssid_len;
     wc.ap.channel        = channel;
-    wc.ap.authmode = WIFI_AUTH_OPEN;
-    /* AP is intentionally open; HTTP administration requires authentication. */
+    char setup_code[33]={0};
+    err=device_security_setup_ap_code(setup_code,sizeof(setup_code));
+    if(err!=ESP_OK)return err; /* Never fall back to an open network. */
+    memcpy(wc.ap.password,setup_code,32u);
+    volatile char *clear=setup_code;
+    for(unsigned i=0;i<sizeof(setup_code);++i)clear[i]=0;
+    wc.ap.authmode = WIFI_AUTH_WPA2_PSK;
     wc.ap.max_connection = maxconn;
 
     /* esp_wifi_set_config takes a non-const wifi_config_t* in IDF v6. */
@@ -219,7 +224,7 @@ esp_err_t wifi_link_start_ap(const wifi_link_ap_cfg_t *cfg)
     s_ap_up   = true;
     s_started = true;
     ESP_LOGI(TAG, "SoftAP up: ssid=%s ch=%u max_clients=%u secured=%d",
-             ssid, channel, maxconn, 0);
+             ssid, channel, maxconn, 1);
     return ESP_OK;
 }
 

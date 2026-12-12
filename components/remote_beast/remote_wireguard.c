@@ -381,7 +381,7 @@ static void wg_monitor_task(void *arg)
         s_status.attempts++;
         taskEXIT_CRITICAL(&s_route_lock);
         status_state("connecting", ESP_OK);
-        ESP_LOGI(TAG, "WireGuard endpoint resolved to %s", s_resolved_endpoint);
+        ESP_LOGI(TAG, "WireGuard endpoint resolved");
         if (!initialized) {
             esp_err_t err = wg_call(WG_INIT);
             if (err != ESP_OK) {

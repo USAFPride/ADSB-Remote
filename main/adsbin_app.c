@@ -115,10 +115,20 @@ static void rf_diag_task(void *arg)
     usb_rtlsdr_stats_t prev_usb = {0};
     static demod1090_stats_t prev_demod;
     int64_t previous_us = 0;
+    int64_t deadline=esp_timer_get_time()+10000000LL;
     for (;;) {
         int64_t sleep_start=esp_timer_get_time();
-        vTaskDelay(pdMS_TO_TICKS(10000));
+        /* Monotonic deadline, short bounded sleeps: no accumulated report drift.
+         * Late wakeups remain observable; do not catch up with burst reports. */
+        while(esp_timer_get_time()<deadline){
+            int64_t left=deadline-esp_timer_get_time();
+            if(left<=0)break;
+            uint32_t ms=(uint32_t)((left+999)/1000);
+            if(ms>250u)ms=250u;
+            vTaskDelay(pdMS_TO_TICKS(ms)?pdMS_TO_TICKS(ms):1);
+        }
         int64_t woke=esp_timer_get_time();
+        deadline=woke+10000000LL;
         usb_rtlsdr_stats_t u = {0};
         static demod1090_stats_t d;
         if (usb_rtlsdr_get_stats(&u) != ESP_OK) continue;
@@ -289,6 +299,8 @@ static void rf_diag_task(void *arg)
         prev_usb = u;
         prev_demod = d;
         previous_us = now_us;
+        int64_t report_us=esp_timer_get_time()-now_us;
+        if(report_us>500000LL)ESP_LOGW("diag_timing","report_us=%lld",(long long)report_us);
     }
 }
 
@@ -678,7 +690,14 @@ static void status_console_task(void *arg)
             // End of line: NUL-terminate and dispatch (ignoring blank lines).
             if (len > 0) {
                 line[len] = '\0';
-                console_handle_line(line);
+                if(strcmp(line,"+APCODE")==0){
+                    char code[33]={0};
+                    if(device_security_setup_ap_code(code,sizeof(code))==ESP_OK)
+                        printf("Physical setup AP credential: %s\n",code);
+                    else printf("Setup AP credential unavailable\n");
+                    volatile char *v=code;
+                    for(unsigned i=0;i<sizeof(code);++i)v[i]=0;
+                }else console_handle_line(line);
                 len = 0;
             }
         } else if (len < ADSBIN_CONSOLE_MAX_LINE) {

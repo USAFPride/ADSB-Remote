@@ -5,6 +5,7 @@
 
 esp_err_t device_security_init(void);
 bool device_security_ready(void);
+esp_err_t device_security_setup_ap_code(char *out,size_t size);
 bool device_security_configured(void);
 bool device_security_valid_password(const char *password);
 esp_err_t device_security_set_password(const char *password);
