@@ -479,3 +479,7 @@ It is not certified for navigation, separation, collision
 avoidance or other safety-critical functions.
 
 See [DISCLAIMER.md](DISCLAIMER.md).
+
+## Development handoff
+
+See [AGENTS.md](AGENTS.md) for coding-agent instructions and [architecture](docs/ARCHITECTURE.md), [roadmap](docs/DEVELOPMENT_ROADMAP.md), [baseline](docs/PERFORMANCE_BASELINE.md), [benchmark protocol](docs/BENCHMARK_RESULTS.md), [security policy](docs/SECURITY_POLICY.md), and [hardware validation](docs/HARDWARE_VALIDATION.md) for the coordinated development workflow.
