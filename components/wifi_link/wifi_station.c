@@ -3,7 +3,7 @@
  * recovery path while a test station connection is attempted.
  *
  * BENCH SECURITY: credentials use the reversible development vault; HTTP
- * over the open AP does not protect credentials in transit.
+ * does not encrypt management traffic. Use only trusted networks.
  */
 #include "wifi_station.h"
 #include "device_security.h"
@@ -336,7 +336,7 @@ void wifi_station_scan_snapshot(wifi_station_scan_t *out) {
 }
 
 /* Validate candidate on the live STA interface BEFORE committing to NVS.
- * The AP remains open throughout, including unsuccessful attempts.
+ * The protected AP stays available throughout, including unsuccessful attempts.
  * The saved Wi-Fi network is restored if validation or persistence fails. */
 static void provision_worker(void *arg) {
     (void)arg;

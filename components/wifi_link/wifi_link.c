@@ -1,6 +1,6 @@
 /**
  * @file    wifi_link.c
- * @brief   Open Wi-Fi SoftAP bring-up on the companion ESP32-C6 (plan S10).
+ * @brief   Protected Wi-Fi SoftAP bring-up on the companion ESP32-C6 (plan S10).
  *
  * @details
  *   The textbook ESP-IDF SoftAP sequence - NVS, netif, event loop,
@@ -35,7 +35,6 @@
 #include "sdkconfig.h"        /* CONFIG_ADSBIN_AP_* defaults.                     */
 #include "esp_log.h"          /* Diagnostic logging (Core-1, non-hot-path).      */
 #include "esp_err.h"
-#include "esp_mac.h"          /* MACSTR / MAC2STR for the join/leave diagnostics. */
 #include "esp_event.h"        /* Default event loop + WIFI_EVENT handler.        */
 #include "esp_netif.h"        /* esp_netif_init / create_default_wifi_ap.        */
 #include "esp_wifi.h"         /* esp_wifi_init / set_mode / set_config / start.  */
@@ -168,7 +167,7 @@ esp_err_t wifi_link_start_ap(const wifi_link_ap_cfg_t *cfg)
         ESP_LOGW(TAG, "could not register WIFI_EVENT handler: %s", esp_err_to_name(err));
     }
 
-    /* 4. AP mode + open-AP config. */
+    /* 4. AP mode + WPA2 AP config. */
     err = esp_wifi_set_mode(WIFI_MODE_AP);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_wifi_set_mode(AP) failed: %s", esp_err_to_name(err));

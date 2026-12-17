@@ -7,6 +7,13 @@ esp_err_t remote_beast_start(void);
 /* Only enqueue validated 1090 MHz Mode-S frames; never block demod/decode. */
 void remote_beast_offer(const modes_frame_t *frame);
 
+/* Diagnostics task only. Consume interval peaks without clearing lifetime stats. */
+typedef struct {
+    uint32_t capture_age_us;
+    uint32_t sender_gap_us;
+} remote_beast_interval_t;
+remote_beast_interval_t remote_beast_take_interval(void);
+
 /* Read-only, lock-free counters for the web dashboard. */
 typedef struct {
     bool enabled;

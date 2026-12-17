@@ -42,7 +42,7 @@ extern "C" {
 #endif
 
 /**
- * @brief Open SoftAP parameters.
+ * @brief Protected SoftAP parameters.
  *
  * @details
  *   Plain-old-data, copied by value into the driver's wifi_config_t. @p ssid is
@@ -56,7 +56,7 @@ typedef struct {
 } wifi_link_ap_cfg_t;
 
 /**
- * @brief Start the open Wi-Fi SoftAP on the C6 and return once it is running.
+ * @brief Start the protected Wi-Fi SoftAP on the C6 and return once it is running.
  *
  * @details
  *   Boot singleton: call exactly once. Tolerates NVS and the default event loop

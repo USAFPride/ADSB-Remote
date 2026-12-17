@@ -20,7 +20,7 @@
  *
  * @par Core affinity
  *   Core 0 (::ADSBIN_CORE_DSP). The USB host task + bulk-IN completions run
- *   pinned here so nothing competes with the ~4.8 MB/s ingest. set_* / get_* are
+ *   pinned here so nothing competes with the ~4.8 MB/s ingest. get_* are
  *   internally serialized and safe to call from Core 1 while streaming.
  *
  * @copyright Novabox / ADSBin. Receive-only, experimental, non-certified.
@@ -117,9 +117,7 @@ typedef struct {
     uint16_t                vid;
     uint16_t                pid;
     usb_rtlsdr_tuner_type_t tuner;
-    char                    serial[64];        /**< EEPROM serial, NUL-term.      */
-    char                    product_name[64];  /**< EEPROM product, NUL-term.     */
-    bool                    has_bias_tee;      /**< Capability for set_bias_tee.  */
+    bool                    has_bias_tee;      /**< Bias-tee capability.  */
 } usb_rtlsdr_device_info_t;
 
 /** @brief Liveness snapshot (usb_rtlsdr_get_status). */
@@ -227,16 +225,6 @@ int usb_rtlsdr_count(void);
 /** @brief Fill @p out_info with device 0's (the 1090 slot's) identity.
  *  @return ESP_ERR_NOT_FOUND if device 0 is not open. */
 esp_err_t usb_rtlsdr_get_device_info(usb_rtlsdr_device_info_t *out_info);
-
-/* ───────────────────────────────────────────────────────────────────────────
- *  Runtime tuning (safe from Core 1 while streaming; internally serialized)
- * ─────────────────────────────────────────────────────────────────────────── */
-
-esp_err_t usb_rtlsdr_set_center_freq(uint32_t freq_hz);                 /**< Retune (e.g. 978).    */
-esp_err_t usb_rtlsdr_set_sample_rate(uint32_t sample_rate_sps);         /**< Set sample rate.      */
-esp_err_t usb_rtlsdr_set_tuner_gain(usb_rtlsdr_gain_mode_t mode, int gain_tenth_db); /**< Gain.    */
-esp_err_t usb_rtlsdr_set_freq_correction(int ppm);                     /**< PPM trim (S5.5).      */
-esp_err_t usb_rtlsdr_set_bias_tee(bool enable);                        /**< 4.5 V LNA feed (S8).  */
 
 /* ───────────────────────────────────────────────────────────────────────────
  *  Health / stats / events

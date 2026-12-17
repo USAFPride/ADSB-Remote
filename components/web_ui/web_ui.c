@@ -1,7 +1,5 @@
-/* ADSBin v1 embedded status web server.
- * Deliberately READ-ONLY: credentials and private keys cannot be submitted over
- * plaintext HTTP. All reads run on networking tasks, away from the USB/DSP path.
- */
+/* Public map reads and authenticated local management over trusted HTTP. */
+#include "adsbin_logging.h"
 #include "web_ui.h"
 #include "web_auth.h"
 #include "device_security.h"
@@ -16,6 +14,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "cJSON.h"
+#include "web_request.h"
 #include <string.h>
 #include "usb_rtlsdr.h"
 #include "demod1090.h"
@@ -70,6 +69,31 @@ static void diag_record(bool wifi, uint32_t wifi_disconnects,
     if (s_diag_count<DIAG_SAMPLES) s_diag_count++;
 }
 
+static esp_err_t logging_post(httpd_req_t *req)
+{
+    if (!web_auth_require(req)) return ESP_OK;
+    /* Accept only the three literal JSON strings sent by the dashboard.
+     * No escaping, additional fields, embedded NULs or trailing data. */
+    char body[11];
+    const size_t len = req->content_len;
+    if (len < 2 || len >= sizeof(body))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid mode length");
+    for (size_t used = 0; used < len;) {
+        int n = httpd_req_recv(req, body + used, len - used);
+        if (n <= 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Incomplete mode");
+        used += (size_t)n;
+    }
+    if (body[0] != '"' || body[len-1] != '"' || memchr(body, 0, len))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Expected a JSON string");
+    body[len-1] = 0;
+    if (!adsbin_log_select(body + 1))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unknown mode");
+    ESP_LOGI(TAG, "Diagnostics mode: %s", adsbin_log_name());
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, "{\"applied\":true}");
+}
+
 static esp_err_t diagnostics_get(httpd_req_t *req)
 {
     if (!web_auth_require(req)) return ESP_OK;
@@ -78,6 +102,7 @@ static esp_err_t diagnostics_get(httpd_req_t *req)
     if (!root) return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory");
     char hash[65];
     for (unsigned j=0;j<32;j++) snprintf(hash+2*j,3,"%02x",(unsigned)app->app_elf_sha256[j]);
+    cJSON_AddStringToObject(root,"logging_mode",adsbin_log_name());
     cJSON_AddStringToObject(root,"firmware_version",app->version);
     cJSON_AddStringToObject(root,"project",app->project_name);
     cJSON_AddStringToObject(root,"idf_version",app->idf_ver);
@@ -138,8 +163,7 @@ static esp_err_t reboot_post(httpd_req_t *req)
         if(n<=0)return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Incomplete request");
         got+=(size_t)n;
     }
-    const char *end=NULL;
-    cJSON *obj=cJSON_ParseWithLengthOpts(body,got+1,&end,1);
+    cJSON *obj=web_flat_body(body,got) ? cJSON_ParseWithOpts(body,NULL,true) : NULL;
     bool confirmed=cJSON_IsObject(obj) && cJSON_GetArraySize(obj)==1 &&
         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(obj,"confirm"));
     cJSON_Delete(obj);
@@ -547,7 +571,7 @@ static esp_err_t antenna_post(httpd_req_t *req)
         if(n<=0)return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Incomplete request");
         got+=n;
     }
-    cJSON *obj=cJSON_Parse(body);
+    cJSON *obj=web_flat_body(body,got) ? cJSON_ParseWithOpts(body,NULL,true) : NULL;
     memset(body,0,sizeof(body));
     if(!obj || !cJSON_IsObject(obj)){
         cJSON_Delete(obj);
@@ -606,7 +630,7 @@ static esp_err_t mlat_post(httpd_req_t *req)
         if (n <= 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Incomplete request");
         got += (size_t)n;
     }
-    cJSON *obj = cJSON_ParseWithOpts(body, NULL, true);
+    cJSON *obj = web_flat_body(body,got) ? cJSON_ParseWithOpts(body,NULL,true) : NULL;
     const cJSON *enabled = cJSON_GetObjectItemCaseSensitive(obj, "enabled");
     if (!cJSON_IsObject(obj) || !cJSON_IsBool(enabled) || cJSON_GetArraySize(obj) != 1) {
         cJSON_Delete(obj);
@@ -636,7 +660,7 @@ esp_err_t web_ui_start(size_t (*aircraft_count)(void), traffic_handle_t traffic)
     config.stack_size = 12288;
     /* traffic_iterate/traffic_set_receiver_ref are Core-1-only by contract. */
     config.core_id = 1;
-    config.max_uri_handlers = 29;
+    config.max_uri_handlers = 30;
     config.recv_wait_timeout = 5;
     config.send_wait_timeout = 5;
     config.lru_purge_enable = true;
@@ -657,6 +681,7 @@ esp_err_t web_ui_start(size_t (*aircraft_count)(void), traffic_handle_t traffic)
     const httpd_uri_t antenna_read = {.uri="/api/antenna", .method=HTTP_GET, .handler=antenna_get};
     const httpd_uri_t antenna_write = {.uri="/api/antenna", .method=HTTP_POST, .handler=antenna_post};
     const httpd_uri_t mlat_write = {.uri="/api/mlat", .method=HTTP_POST, .handler=mlat_post};
+    const httpd_uri_t logging = {.uri="/api/system/logging", .method=HTTP_POST, .handler=logging_post};
     const httpd_uri_t diagnostics = {.uri="/api/system/diagnostics", .method=HTTP_GET, .handler=diagnostics_get};
     const httpd_uri_t reboot = {.uri="/api/system/reboot", .method=HTTP_POST, .handler=reboot_post};
     err = httpd_register_uri_handler(s_server, &root);
@@ -667,6 +692,7 @@ esp_err_t web_ui_start(size_t (*aircraft_count)(void), traffic_handle_t traffic)
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &antenna_read);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &antenna_write);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &mlat_write);
+    if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &logging);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &diagnostics);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &reboot);
     if (err != ESP_OK) {
@@ -675,13 +701,15 @@ esp_err_t web_ui_start(size_t (*aircraft_count)(void), traffic_handle_t traffic)
         ESP_LOGE(TAG, "HTTP route setup failed: %s", esp_err_to_name(err));
         return err;
     }
-    err=web_auth_register(s_server);
-    if(err==ESP_OK)err=web_ota_register(s_server);
+    err=web_ota_register(s_server);
     if(err!=ESP_OK) { httpd_stop(s_server); s_server=NULL; return err; }
     ESP_LOGI(TAG, "Authenticated local receiver dashboard on HTTP port 80");
 #ifdef CONFIG_ADSBIN_WEB_HTTP_CONFIG
     esp_err_t secure_err=web_ui_http_config_register(s_server);
     if(secure_err!=ESP_OK) { httpd_stop(s_server); s_server=NULL; return secure_err; }
 #endif
+    /* Register async login last so startup rollback cannot free its server. */
+    err=web_auth_register(s_server);
+    if(err!=ESP_OK) { httpd_stop(s_server); s_server=NULL; return err; }
     return ESP_OK;
 }

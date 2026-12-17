@@ -28,3 +28,5 @@ python tools/bench/native/replay_iq.py <local-iq-path>
 | 2.4 MS/s P4 sustained operation | Not validated |
 
 For each run record date, revisions, corpus/rate, options, reference truth, valid count, misses, false accepts, CPU/cycles, drop counts and notes. Publish aggregate nonidentifying results only.
+
+The [December reliability results](PRODUCTION_ACCEPTANCE.md#pr-31-extended-reliability-acceptance) measure live receiver continuity. Different aircraft populations and RF conditions preclude using the two soaks as a paired sensitivity or decoder accuracy benchmark.

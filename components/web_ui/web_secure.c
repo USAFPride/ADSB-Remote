@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "nvs.h"
 #include "cJSON.h"
+#include "web_request.h"
 #include "web_ui.h"
 #include "web_auth.h"
 #include "device_security.h"
@@ -83,7 +84,7 @@ static esp_err_t save(httpd_req_t *r){
         if(n<=0){clear_bytes(body,sizeof(body));return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Incomplete request");}
         got+=n;
     }
-    cJSON *root=cJSON_Parse(body);
+    cJSON *root=web_flat_body(body,got) ? cJSON_ParseWithOpts(body,NULL,true) : NULL;
     clear_bytes(body,sizeof(body));
     if(!root||!cJSON_IsObject(root)){
         clear_config_json(root);
@@ -218,7 +219,7 @@ static esp_err_t connect_start(httpd_req_t *r) {
         if(n<=0) {clear_bytes(body,sizeof(body));return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Incomplete body");}
         count+=n;
     }
-    cJSON *obj=cJSON_Parse(body);
+    cJSON *obj=web_flat_body(body,count) ? cJSON_ParseWithOpts(body,NULL,true) : NULL;
     clear_bytes(body,sizeof(body));
     cJSON *ssid=obj?cJSON_GetObjectItemCaseSensitive(obj,"ssid"):NULL;
     cJSON *pass=obj?cJSON_GetObjectItemCaseSensitive(obj,"password"):NULL;

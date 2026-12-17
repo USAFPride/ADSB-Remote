@@ -49,6 +49,7 @@
 #include "freertos/queue.h"
 
 #include "esp_log.h"
+#include "adsbin_logging.h"
 #include "esp_chip_info.h"
 #include "esp_idf_version.h"
 #include "sdkconfig.h"
@@ -75,7 +76,7 @@
 #include "device_security.h"
 #ifdef CONFIG_ADSBIN_REMOTE_WIREGUARD
 #include "remote_wireguard.h"
-#endif      // open SoftAP on the on-board C6 (esp-hosted, S10)
+#endif      // protected SoftAP on the on-board C6 (esp-hosted, S10)
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
 #include "status.h"         // LEDs + temperature watchdog
@@ -97,6 +98,7 @@ static const char *TAG = "adsbin";
  * Actual input sample rate, ring drops, and I/Q range distinguish a USB
  * throughput problem from a flatline tuner or too-strict demodulator. */
 /* Fixed-size counters; independent of RF and Beast drops. */
+static _Atomic uint32_t frame_depth_peak,decode_age_peak;
 static _Atomic uint32_t local_offered,local_dropped,local_merged,local_errors;
 static _Atomic uint32_t local_queue_peak,local_ingest_peak_us,local_age_peak_us;
 static void local_peak(_Atomic uint32_t *peak,uint32_t value)
@@ -115,6 +117,7 @@ static void rf_diag_task(void *arg)
     usb_rtlsdr_stats_t prev_usb = {0};
     static demod1090_stats_t prev_demod;
     int64_t previous_us = 0;
+    int64_t next_health_us = 0;
     int64_t deadline=esp_timer_get_time()+10000000LL;
     for (;;) {
         int64_t sleep_start=esp_timer_get_time();
@@ -149,6 +152,17 @@ static void rf_diag_task(void *arg)
                 (long long)late_us,(long long)(woke-sleep_start),(long long)(usb_done-woke),(long long)(now_us-usb_done),
                 (unsigned)uxTaskGetStackHighWaterMark(NULL),
                 (unsigned long long)sleep_ticks*1000ULL/configTICK_RATE_HZ,(unsigned long)sleep_count,(long long)max_sleep_us);
+#if defined(CONFIG_ADSBIN_REMOTE_ENABLE) || defined(CONFIG_ADSBIN_WEB_HTTP_CONFIG)
+        remote_beast_interval_t interval=remote_beast_take_interval();
+        uint32_t frame_peak=atomic_exchange_explicit(&frame_depth_peak,0,memory_order_relaxed);
+        uint32_t decode_age=atomic_exchange_explicit(&decode_age_peak,0,memory_order_relaxed);
+        uint64_t qdrop=d.queue_overflows>=prev_demod.queue_overflows ?
+                       d.queue_overflows-prev_demod.queue_overflows : d.queue_overflows;
+        if(adsbin_log_mode()>=ADSBIN_LOG_DETAILED || qdrop || late_us>500000LL)
+            ESP_LOGI("pipeline_timing","end_us=%lld frame_depth_sampled=%lu qdrop=%llu decode_age_us=%lu beast_age_us=%lu sender_gap_us=%lu",
+                (long long)now_us,(unsigned long)frame_peak,(unsigned long long)qdrop,
+                (unsigned long)decode_age,(unsigned long)interval.capture_age_us,(unsigned long)interval.sender_gap_us);
+#endif
         if (!previous_us || now_us <= previous_us ||
             d.frames_validated < prev_demod.frames_validated ||
             u.total_bytes < prev_usb.total_bytes) {
@@ -157,8 +171,19 @@ static void rf_diag_task(void *arg)
             previous_us = now_us;
             continue;
         }
+        const adsbin_log_mode_t mode = adsbin_log_mode();
+        const bool detailed = mode >= ADSBIN_LOG_DETAILED;
+        const bool debug = mode == ADSBIN_LOG_DEBUG;
+        if (!detailed && now_us >= next_health_us) {
+            ESP_LOGI("health", "sps=%lu valid_total=%llu usb_drops=%llu dsp_drops=%llu queue_drops=%llu local_drops=%lu",
+                (unsigned long)u.measured_sps, (unsigned long long)d.frames_validated,
+                (unsigned long long)u.overflow_drops, (unsigned long long)d.iq_blocks_dropped,
+                (unsigned long long)d.queue_overflows,
+                (unsigned long)atomic_load_explicit(&local_dropped, memory_order_relaxed));
+            next_health_us = now_us + 60000000LL;
+        }
         double elapsed = (now_us-previous_us)/1000000.0;
-        ESP_LOGW("rf_diag",
+        if (detailed) ESP_LOGI("rf_diag",
                  "elapsed=%.3fs VALID/sec=%.2f SPS=%lu CAL_SPS=%lu USB_blocks/window=%llu USB_bytes/window=%llu "
                  "USB_drops/window=%llu DSP_blocks/window=%llu DSP_drops/window=%llu "
                  "DSP_samples/window=%llu PRE/window=%llu FRM/window=%llu "
@@ -192,7 +217,7 @@ static void rf_diag_task(void *arg)
         const uint64_t gap_us = u.urb_gap_sum_us - prev_usb.urb_gap_sum_us;
         const uint64_t sampled = u.urb_prestats_samples - prev_usb.urb_prestats_samples;
         const uint64_t prestats_us = u.urb_prestats_sum_us - prev_usb.urb_prestats_sum_us;
-        ESP_LOGW("usb_perf",
+        if (debug) ESP_LOGI("usb_perf",
                  "elapsed=%.3fs URB/window=%llu USB_input_B/window=%llu SHORT/window=%llu "
                  "GAP_avg_us=%llu GAP_max_seen_us=%lu GAP_over12ms/window=%llu "
                  "GAP_over100ms/window=%llu PRESTATS_avg_us=%llu PRESTATS_max_seen_us=%lu "
@@ -209,43 +234,45 @@ static void rf_diag_task(void *arg)
                  (unsigned long)u.urb_prestats_max_us,
                  (unsigned long long)sampled,
                  (unsigned long long)(u.urb_submit_failures - prev_usb.urb_submit_failures));
-        uint64_t pb=d.profile_blocks-prev_demod.profile_blocks;
-        if(pb){
-            ESP_LOGI("demod1090","PROFILE/blk: magnitude=%llu cyc preamble-scan=%llu cyc (n=%llu) stack_free_bytes=%u pressure_blocks=%llu pressure_high_blocks=%llu",
-                (unsigned long long)((d.profile_mag_cycles-prev_demod.profile_mag_cycles)/pb),
-                (unsigned long long)((d.profile_scan_cycles-prev_demod.profile_scan_cycles)/pb),
-                (unsigned long long)pb,(unsigned)d.stack_free_bytes,
-                (unsigned long long)(d.pressure_blocks-prev_demod.pressure_blocks),
-                (unsigned long long)(d.pressure_high_blocks-prev_demod.pressure_high_blocks));
-        }
+        if (debug) {
+            uint64_t pb=d.profile_blocks-prev_demod.profile_blocks;
+            if(pb){
+                ESP_LOGI("demod1090","PROFILE/blk: magnitude=%llu cyc preamble-scan=%llu cyc (n=%llu) stack_free_bytes=%u pressure_blocks=%llu pressure_high_blocks=%llu",
+                    (unsigned long long)((d.profile_mag_cycles-prev_demod.profile_mag_cycles)/pb),
+                    (unsigned long long)((d.profile_scan_cycles-prev_demod.profile_scan_cycles)/pb),
+                    (unsigned long long)pb,(unsigned)d.stack_free_bytes,
+                    (unsigned long long)(d.pressure_blocks-prev_demod.pressure_blocks),
+                    (unsigned long long)(d.pressure_high_blocks-prev_demod.pressure_high_blocks));
+            }
 #define RF_DELTA(field) ((unsigned long long)(d.field-prev_demod.field))
-        ESP_LOGI("demod1090","RECOVERY window: phase=%llu crc=%llu ref_pre=%llu ref_valid=%llu weak=%llu df11=%llu advanced=%llu split=%llu split_valid=%llu unknown_icao=%llu header_recovered=%llu df11_direct=%llu noise_skips=%llu",
-            RF_DELTA(phase_recovered),RF_DELTA(crc_recovered),RF_DELTA(reference_preambles),
-            RF_DELTA(reference_valid),RF_DELTA(weak_recovered),RF_DELTA(df11_overlay),
-            RF_DELTA(advanced_recovered),RF_DELTA(split_candidates),RF_DELTA(split_recovered),
-            RF_DELTA(candidates_unknown_icao),RF_DELTA(header_recovered),RF_DELTA(df11_direct),
-            RF_DELTA(noise_recovery_skipped));
-        ESP_LOGI("recovery_diag","fractional_attempted=%llu fractional_recovered=%llu ap_attempted=%llu ap_recovered=%llu",
-            RF_DELTA(fractional_attempted),RF_DELTA(fractional_recovered),
-            RF_DELTA(ap_weak_attempted),RF_DELTA(ap_weak_recovered));
-        ESP_LOGI("shadow_diag","ap_matches=%llu icao_extended_matches=%llu",
-            RF_DELTA(ap_shadow_matches),RF_DELTA(icao_shadow_matches));
-        ESP_LOGI("demod1090","CONTRAST window: bins=0-255/256-767/768-1274/1275+ valid=%llu/%llu/%llu/%llu rejected=%llu/%llu/%llu/%llu",
-            RF_DELTA(frame_contrast_valid[0]),RF_DELTA(frame_contrast_valid[1]),
-            RF_DELTA(frame_contrast_valid[2]),RF_DELTA(frame_contrast_valid[3]),
-            RF_DELTA(frame_contrast_rejected[0]),RF_DELTA(frame_contrast_rejected[1]),
-            RF_DELTA(frame_contrast_rejected[2]),RF_DELTA(frame_contrast_rejected[3]));
-        ESP_LOGI("demod1090","ACQUISITION window: unknown_df=0:%llu,4:%llu,5:%llu,11:%llu,16:%llu,20:%llu,21:%llu",
-            RF_DELTA(unknown_df[0]),RF_DELTA(unknown_df[4]),RF_DELTA(unknown_df[5]),
-            RF_DELTA(unknown_df[11]),RF_DELTA(unknown_df[16]),RF_DELTA(unknown_df[20]),RF_DELTA(unknown_df[21]));
-        ESP_LOGI("demod1090","DF rates: elapsed=%.3fs total=%.2f DF0=%.2f DF4=%.2f DF5=%.2f DF11=%.2f DF16=%.2f DF17=%.2f DF18=%.2f DF20=%.2f DF21=%.2f",
-            elapsed,(double)RF_DELTA(frames_validated)/elapsed,
-            (double)RF_DELTA(validated_df[0])/elapsed,(double)RF_DELTA(validated_df[4])/elapsed,
-            (double)RF_DELTA(validated_df[5])/elapsed,(double)RF_DELTA(validated_df[11])/elapsed,
-            (double)RF_DELTA(validated_df[16])/elapsed,(double)RF_DELTA(validated_df[17])/elapsed,
-            (double)RF_DELTA(validated_df[18])/elapsed,(double)RF_DELTA(validated_df[20])/elapsed,
-            (double)RF_DELTA(validated_df[21])/elapsed);
+            ESP_LOGI("demod1090","RECOVERY window: phase=%llu crc=%llu ref_pre=%llu ref_valid=%llu weak=%llu df11=%llu advanced=%llu split=%llu split_valid=%llu unknown_icao=%llu header_recovered=%llu df11_direct=%llu noise_skips=%llu",
+                RF_DELTA(phase_recovered),RF_DELTA(crc_recovered),RF_DELTA(reference_preambles),
+                RF_DELTA(reference_valid),RF_DELTA(weak_recovered),RF_DELTA(df11_overlay),
+                RF_DELTA(advanced_recovered),RF_DELTA(split_candidates),RF_DELTA(split_recovered),
+                RF_DELTA(candidates_unknown_icao),RF_DELTA(header_recovered),RF_DELTA(df11_direct),
+                RF_DELTA(noise_recovery_skipped));
+            ESP_LOGI("recovery_diag","fractional_attempted=%llu fractional_recovered=%llu ap_attempted=%llu ap_recovered=%llu",
+                RF_DELTA(fractional_attempted),RF_DELTA(fractional_recovered),
+                RF_DELTA(ap_weak_attempted),RF_DELTA(ap_weak_recovered));
+            ESP_LOGI("shadow_diag","ap_matches=%llu icao_extended_matches=%llu",
+                RF_DELTA(ap_shadow_matches),RF_DELTA(icao_shadow_matches));
+            ESP_LOGI("demod1090","CONTRAST window: bins=0-255/256-767/768-1274/1275+ valid=%llu/%llu/%llu/%llu rejected=%llu/%llu/%llu/%llu",
+                RF_DELTA(frame_contrast_valid[0]),RF_DELTA(frame_contrast_valid[1]),
+                RF_DELTA(frame_contrast_valid[2]),RF_DELTA(frame_contrast_valid[3]),
+                RF_DELTA(frame_contrast_rejected[0]),RF_DELTA(frame_contrast_rejected[1]),
+                RF_DELTA(frame_contrast_rejected[2]),RF_DELTA(frame_contrast_rejected[3]));
+            ESP_LOGI("demod1090","ACQUISITION window: unknown_df=0:%llu,4:%llu,5:%llu,11:%llu,16:%llu,20:%llu,21:%llu",
+                RF_DELTA(unknown_df[0]),RF_DELTA(unknown_df[4]),RF_DELTA(unknown_df[5]),
+                RF_DELTA(unknown_df[11]),RF_DELTA(unknown_df[16]),RF_DELTA(unknown_df[20]),RF_DELTA(unknown_df[21]));
+            ESP_LOGI("demod1090","DF rates: elapsed=%.3fs total=%.2f DF0=%.2f DF4=%.2f DF5=%.2f DF11=%.2f DF16=%.2f DF17=%.2f DF18=%.2f DF20=%.2f DF21=%.2f",
+                elapsed,(double)RF_DELTA(frames_validated)/elapsed,
+                (double)RF_DELTA(validated_df[0])/elapsed,(double)RF_DELTA(validated_df[4])/elapsed,
+                (double)RF_DELTA(validated_df[5])/elapsed,(double)RF_DELTA(validated_df[11])/elapsed,
+                (double)RF_DELTA(validated_df[16])/elapsed,(double)RF_DELTA(validated_df[17])/elapsed,
+                (double)RF_DELTA(validated_df[18])/elapsed,(double)RF_DELTA(validated_df[20])/elapsed,
+                (double)RF_DELTA(validated_df[21])/elapsed);
 #undef RF_DELTA
+        }
         static uint32_t prev_offered,prev_dropped,prev_merged,prev_errors;
         uint32_t offered=atomic_load_explicit(&local_offered,memory_order_relaxed);
         uint32_t dropped_local=atomic_load_explicit(&local_dropped,memory_order_relaxed);
@@ -254,7 +281,7 @@ static void rf_diag_task(void *arg)
         uint32_t peak=atomic_exchange_explicit(&local_queue_peak,0u,memory_order_relaxed);
         uint32_t ingest=atomic_exchange_explicit(&local_ingest_peak_us,0u,memory_order_relaxed);
         uint32_t age=atomic_exchange_explicit(&local_age_peak_us,0u,memory_order_relaxed);
-        ESP_LOGI("traffic_diag","offered=%lu processed=%lu local_drops=%lu errors=%lu queue_now=%u queue_peak_sampled=%lu ingest_max_us=%lu age_max_us=%lu",
+        if (detailed) ESP_LOGI("traffic_diag","offered=%lu processed=%lu local_drops=%lu errors=%lu queue_now=%u queue_peak_sampled=%lu ingest_max_us=%lu age_max_us=%lu",
             (unsigned long)(offered-prev_offered),(unsigned long)(merged-prev_merged),
             (unsigned long)(dropped_local-prev_dropped),(unsigned long)(errors-prev_errors),
             (unsigned)uxQueueMessagesWaiting(s_pipeline.msg_queue),
@@ -264,12 +291,12 @@ static void rf_diag_task(void *arg)
         static remote_beast_stats_t prev_beast;
         remote_beast_stats_t beast={0};
         remote_beast_get_stats(&beast);
-        ESP_LOGI("beast_diag","connected=%u sent=%lu dropped=%lu offline=%lu queued=%lu",
+        if (detailed) ESP_LOGI("beast_diag","connected=%u sent=%lu dropped=%lu offline=%lu queued=%lu",
             (unsigned)beast.connected,(unsigned long)(beast.sent-prev_beast.sent),
             (unsigned long)(beast.dropped-prev_beast.dropped),
             (unsigned long)(beast.discarded_offline-prev_beast.discarded_offline),
             (unsigned long)beast.queued);
-        ESP_LOGI("beast_perf","queue_peak_sampled=%lu write_max_us=%lu queue_age_max_us=%lu sender_gap_max_us=%lu writes=%lu batches=%lu backpressure=%lu partial=%lu failed_frames=%lu inflight=%lu reconnects=%lu errno=%d",
+        if (debug) ESP_LOGI("beast_perf","queue_peak_sampled=%lu write_max_us=%lu queue_age_max_us=%lu sender_gap_max_us=%lu writes=%lu batches=%lu backpressure=%lu partial=%lu failed_frames=%lu inflight=%lu reconnects=%lu errno=%d",
             (unsigned long)beast.queue_peak_sampled,(unsigned long)beast.write_max_us,
             (unsigned long)beast.queue_age_max_us,(unsigned long)beast.sender_gap_max_us,
             (unsigned long)(beast.write_calls-prev_beast.write_calls),
@@ -284,7 +311,7 @@ static void rf_diag_task(void *arg)
         traffic_stats_t pos_stats={0};
         static uint64_t prev_sanity,prev_range,prev_motion;
         if(s_traffic && traffic_get_stats(s_traffic,&pos_stats)==ESP_OK){
-            ESP_LOGI("position_diag","invalid=%llu range=%llu motion=%llu",
+            if (detailed) ESP_LOGI("position_diag","invalid=%llu range=%llu motion=%llu",
                 (unsigned long long)(pos_stats.filtered_sanity-prev_sanity),
                 (unsigned long long)(pos_stats.filtered_range-prev_range),
                 (unsigned long long)(pos_stats.filtered_motion-prev_motion));
@@ -294,12 +321,12 @@ static void rf_diag_task(void *arg)
         static modes_decode_stats_t previous_cpr;
         modes_decode_stats_t current_cpr={0};
         modes_decode_get_stats(&current_cpr);
-        ESP_LOGI("cpr_diag","global=%lu local=%lu rejected=%lu",
+        if (detailed) ESP_LOGI("cpr_diag","global=%lu local=%lu rejected=%lu",
             (unsigned long)(current_cpr.positions_global-previous_cpr.positions_global),
             (unsigned long)(current_cpr.positions_local-previous_cpr.positions_local),
             (unsigned long)(current_cpr.cpr_rejects-previous_cpr.cpr_rejects));
         previous_cpr=current_cpr;
-        ESP_LOGI("memory_diag",
+        if (detailed) ESP_LOGI("memory_diag",
                  "internal_free=%u internal_min=%u internal_largest=%u psram_free=%u psram_min=%u psram_largest=%u",
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),
@@ -380,7 +407,7 @@ static void decode_task(void *arg)
     ESP_LOGI(TAG, "decode task up on core %d", xPortGetCoreID());
 
     modes_frame_t  frame;     // by-value frame popped from the queue
-    adsb_msg_t     msg;       // decoded result handed to traffic/sinks
+    adsb_msg_t     msg;       // decoded result handed to traffic
     receiver_ref_t  own;       // scratch for the per-frame receiver_ref snapshot
 
     for (;;) {
@@ -390,6 +417,12 @@ static void decode_task(void *arg)
         if (xQueueReceive(s_pipeline.frame_queue, &frame, ADSBIN_DECODE_POP_TICKS) != pdTRUE) {
             continue;
         }
+
+        /* Core 1 only. Age includes acquisition, demodulation and frame waiting. */
+        int64_t age_us=esp_timer_get_time()-frame.rx_time_us;
+        if(age_us>0) local_peak(&decode_age_peak,age_us>UINT32_MAX?UINT32_MAX:(uint32_t)age_us);
+        uint32_t remaining=uxQueueMessagesWaiting(s_pipeline.frame_queue);
+        local_peak(&frame_depth_peak,remaining<ADSBIN_FRAME_QUEUE_LEN?remaining+1:remaining);
 
         /*
          * Every frame from this queue has passed demodulator
@@ -678,18 +711,11 @@ static void status_console_task(void *arg)
     ESP_LOGI(TAG, "status console task up on core %d", xPortGetCoreID());
 
     char   line[ADSBIN_CONSOLE_MAX_LINE + 1];
+    bool discard = false;
     size_t len = 0;
 
     for (;;) {
-        // Read one byte from the console via the raw VFS file descriptor, NOT
-        // stdio. stdio's getchar() imposes its own line buffering and the choice
-        // of underlying stdin path (rom polling vs the installed UART driver) is
-        // ambiguous at this layer, which left injected lines unread. read() on
-        // STDIN_FILENO is unbuffered and goes straight through the console VFS —
-        // which the sink transport has bound to the interrupt-driven UART driver —
-        // so a byte is delivered the instant it lands. The driver yields the CPU
-        // while waiting, so this task simply parks between commands. read()<=0 is
-        // a transient empty/closed read; back off briefly and retry.
+        // Read the physical console directly and back off on an empty read.
         char ch;
         int n = read(STDIN_FILENO, &ch, 1);
         if (n <= 0) {
@@ -698,7 +724,11 @@ static void status_console_task(void *arg)
         }
 
         if (ch == '\r' || ch == '\n') {
-            // End of line: NUL-terminate and dispatch (ignoring blank lines).
+            if (discard) {
+                discard = false;
+                len = 0;
+                continue;
+            }
             if (len > 0) {
                 line[len] = '\0';
                 if(strcmp(line,"+APCODE")==0){
@@ -711,13 +741,11 @@ static void status_console_task(void *arg)
                 }else console_handle_line(line);
                 len = 0;
             }
-        } else if (len < ADSBIN_CONSOLE_MAX_LINE) {
-            // Accumulate printable input into the line buffer.
-            line[len++] = (char)ch;
-        } else {
-            // Overlong line with no terminator — drop it to avoid wedging, and
-            // resync on the next newline.
-            len = 0;
+        } else if (ch < ' ' || ch > '~' || len == ADSBIN_CONSOLE_MAX_LINE) {
+            // Never dispatch a truncated command or the suffix of an invalid line.
+            discard = true;
+        } else if (!discard) {
+            line[len++] = ch;
         }
     }
 }
@@ -750,6 +778,9 @@ esp_err_t adsbin_app_init(void)
     esp_log_level_set("esp_netif_handlers",ESP_LOG_WARN);
     esp_log_level_set("esp_netif_lwip",ESP_LOG_WARN);
     esp_log_level_set("esp_wireguard",ESP_LOG_WARN);
+    esp_log_level_set("wifi",ESP_LOG_WARN);
+    esp_log_level_set("dhcps",ESP_LOG_WARN);
+    ESP_LOGI(TAG, "Diagnostics mode: %s", adsbin_log_name());
     ESP_LOGI(TAG, "ADSBin booting - ESP-IDF %s", esp_get_idf_version());
     ESP_LOGI(TAG, "chip: %d core(s), silicon rev v%d.%d",
              chip.cores, chip.revision / 100, chip.revision % 100);
@@ -819,14 +850,14 @@ static status_config_t status_cfg_from_kconfig(void)
  * @brief Start every component, fetch the IQ ring, and launch the glue tasks.
  *
  * This is the body of the S2 graph: bring the radio up, wire demod1090 to the IQ
- * ring + frame_queue, stand up decode/traffic/sinks/status, then create the
+ * ring + frame_queue, stand up decode/traffic/status, then create the
  * Core-1 glue tasks main owns and pin them to ADSBIN_CORE_DECODE.
  */
 esp_err_t adsbin_app_start(void)
 {
     esp_err_t err;
 
-    // Snapshot config once for the start sequence (gain + sink map drive setup).
+    // Snapshot config once for the start sequence (tuner gain drives setup).
     adsbin_config_t cfg;
     if (config_get(&cfg) != ESP_OK) {
         ESP_LOGW(TAG, "config_get failed; using compiled defaults for start");

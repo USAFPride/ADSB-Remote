@@ -70,6 +70,7 @@ static volatile bool s_was_connected;
 #define BEAST_BATCH_FRAMES 16u
 #define BEAST_FRAME_MAX 44u
 #define BEAST_WRITE_DEADLINE_US 2000000LL
+static uint32_t interval_capture_age,interval_sender_gap;
 static uint32_t s_queue_peak,s_write_peak_us,s_queue_age_peak_us,s_sender_gap_peak_us;
 static uint32_t s_write_calls,s_backpressure,s_partial_writes,s_failed_frames,s_batches,s_inflight;
 static void beast_peak(uint32_t *p,uint32_t v)
@@ -339,9 +340,9 @@ static void sender(void *arg)
         }
         /* No replay across connections. Publish connected only after drain. */
         discard_pending();
+        if(s_was_connected)__atomic_fetch_add(&s_reconnects,1,__ATOMIC_RELAXED);
         __atomic_store_n(&s_connected,true,__ATOMIC_RELEASE);
         s_last_socket_error=0;
-        if(s_was_connected)__atomic_fetch_add(&s_reconnects,1,__ATOMIC_RELAXED);
         s_was_connected=true;
         ESP_LOGI(TAG,"Connected to Beast TCP receiver");
         int64_t last_loop=esp_timer_get_time();
@@ -350,14 +351,18 @@ static void sender(void *arg)
               && remote_wireguard_peer_up()
 #endif
               ){
-            beast_peak(&s_sender_gap_peak_us,beast_elapsed(last_loop));
+            uint32_t gap=beast_elapsed(last_loop);
+            beast_peak(&s_sender_gap_peak_us,gap);
+            beast_peak(&interval_sender_gap,gap);
             last_loop=esp_timer_get_time();
             if(xQueueReceive(s_frames,&frame,pdMS_TO_TICKS(100))!=pdTRUE)continue;
             size_t n=0;
             unsigned count=0, drained=0;
             do {
                 ++drained;
-                beast_peak(&s_queue_age_peak_us,beast_elapsed(frame.rx_time_us));
+                uint32_t age=beast_elapsed(frame.rx_time_us);
+                beast_peak(&s_queue_age_peak_us,age);
+                beast_peak(&interval_capture_age,age);
                 size_t len=encode(&frame,buf+n,sizeof(buf)-n);
                 if(len){n+=len;ends[count++]=n;}
                 else __atomic_fetch_add(&s_failed_frames,1,__ATOMIC_RELAXED);
@@ -431,8 +436,10 @@ static void sender(void *arg)
 static portMUX_TYPE s_feedback_lock=portMUX_INITIALIZER_UNLOCKED;
 static int64_t s_feedback_us;
 static unsigned s_feedback_state;
-static void feedback_publish(unsigned state){
+static uint32_t s_feedback_connection;
+static void feedback_publish(unsigned state,uint32_t connection){
     taskENTER_CRITICAL(&s_feedback_lock);
+    s_feedback_connection=connection;
     s_feedback_state=state;
     s_feedback_us=esp_timer_get_time();
     taskEXIT_CRITICAL(&s_feedback_lock);
@@ -445,9 +452,11 @@ const char *remote_beast_mlat_sync(void){
 #endif
     taskENTER_CRITICAL(&s_feedback_lock);
     unsigned state=s_feedback_state;
+    uint32_t connection=s_feedback_connection;
     int64_t age=esp_timer_get_time()-s_feedback_us;
     taskEXIT_CRITICAL(&s_feedback_lock);
-    if(age<0 || age>30000000LL)return "unknown";
+    if(connection!=__atomic_load_n(&s_reconnects,__ATOMIC_RELAXED) ||
+       age<0 || age>30000000LL)return "unknown";
     return state==1?"synchronized":state==2?"synchronizing":state==3?"disconnected":"unknown";
 }
 /* One absolute deadline across connect, write and read. */
@@ -574,8 +583,10 @@ static void feedback_worker(void *arg){
     const char *previous=NULL;
     unsigned cycle=0;
     for(;;){
+        /* A response from before a reconnect cannot establish current sync. */
+        uint32_t connection=__atomic_load_n(&s_reconnects,__ATOMIC_RELAXED);
         unsigned state=feedback_poll();
-        feedback_publish(state);
+        feedback_publish(state,connection);
         ++cycle;
         if(!previous || strcmp(previous,fb_stage) || (cycle % 6u)==0){
             long age=fb_last_success?(long)((esp_timer_get_time()-fb_last_success)/1000000LL):-1L;
@@ -620,6 +631,16 @@ void remote_beast_reload_policy(void) { }
 esp_err_t remote_beast_start(void) { return ESP_ERR_NOT_SUPPORTED; }
 void remote_beast_offer(const modes_frame_t *f) { (void)f; }
 #endif
+
+remote_beast_interval_t remote_beast_take_interval(void)
+{
+    remote_beast_interval_t value={0};
+#if defined(CONFIG_ADSBIN_REMOTE_ENABLE) || defined(CONFIG_ADSBIN_WEB_HTTP_CONFIG)
+    value.capture_age_us=__atomic_exchange_n(&interval_capture_age,0,__ATOMIC_RELAXED);
+    value.sender_gap_us=__atomic_exchange_n(&interval_sender_gap,0,__ATOMIC_RELAXED);
+#endif
+    return value;
+}
 
 void remote_beast_get_stats(remote_beast_stats_t *out)
 {

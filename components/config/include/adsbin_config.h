@@ -88,15 +88,6 @@ typedef struct {
  */
 esp_err_t config_init(void);
 
-/**
- * @brief Reset the in-RAM config to compiled defaults (does NOT auto-commit).
- *
- * Call config_commit() afterwards to persist the factory reset.
- *
- * @return ESP_OK.
- */
-esp_err_t config_reset_defaults(void);
-
 /* ───────────────────────────────────────────────────────────────────────────
  *  Bulk access
  * ─────────────────────────────────────────────────────────────────────────── */
@@ -107,13 +98,6 @@ esp_err_t config_reset_defaults(void);
  * @return ESP_OK; ESP_ERR_INVALID_ARG if @p out_cfg is NULL.
  */
 esp_err_t config_get(adsbin_config_t *out_cfg);
-
-/**
- * @brief Replace the entire live configuration (RAM only; commit to persist).
- * @param cfg  Non-NULL, validated source struct.
- * @return ESP_OK; ESP_ERR_INVALID_ARG on NULL or out-of-range fields.
- */
-esp_err_t config_set(const adsbin_config_t *cfg);
 
 /**
  * @brief Flush all dirty keys to NVS atomically.
@@ -127,9 +111,6 @@ esp_err_t config_commit(void);
 /* ───────────────────────────────────────────────────────────────────────────
  *  Typed convenience getters/setters (RAM only; pair with config_commit)
  * ─────────────────────────────────────────────────────────────────────────── */
-
-int32_t  config_get_tuner_gain(void);                       /**< ×10 dB or AUTO.   */
-esp_err_t config_set_tuner_gain(int32_t gain_tenth_db);     /**< Set tuner gain.   */
 
 
 /**

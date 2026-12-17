@@ -70,7 +70,7 @@ static const char *TAG = "config";
  *  Compiled defaults
  *
  *  These are the out-of-box values substituted whenever a key is absent from
- *  flash, and the target of config_reset_defaults(). They intentionally match
+ *  flash. They intentionally match
  *  the sentinels declared in the public header so implementers and the bench
  *  harness agree on first-boot behaviour (header §"Compile-time defaults").
  * ─────────────────────────────────────────────────────────────────────────── */
@@ -161,32 +161,7 @@ static bool coords_in_range(double lat, double lon)
     return true;
 }
 
-/**
- * @brief Validate a whole candidate configuration before it becomes live.
- *
- * Used by config_set() so a single bad field rejects the entire replacement
- * rather than silently storing nonsense. Only fields with a meaningful domain
- * are checked.
- *
- * @return ESP_OK if every field is acceptable, ESP_ERR_INVALID_ARG otherwise.
- */
-static esp_err_t validate_cfg(const adsbin_config_t *c)
-{
-    /* Gain must be either the AUTO sentinel or a non-negative tenths-dB value. */
-    if (c->tuner_gain_tenth_db != ADSBIN_CFG_GAIN_AUTO &&
-        c->tuner_gain_tenth_db < 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    /* A claimed manual reference must carry coordinates that are actually sane. */
-    if (c->ref_valid && !coords_in_range(c->ref_lat_deg, c->ref_lon_deg)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    return ESP_OK;
-}
-
-/* ───────────────────────────────────────────────────────────────────────────
+/*
  *  NVS load / store helpers
  *
  *  Each scalar maps to a native nvs typed get/set. Doubles and floats have no
@@ -350,22 +325,6 @@ esp_err_t config_init(void)
     return ESP_OK;
 }
 
-esp_err_t config_reset_defaults(void)
-{
-    /*
-     * RAM-only reset per the contract: restore the compiled defaults into the
-     * live struct and let the caller decide whether to persist via
-     * config_commit(). We still guard with the lock so a concurrent reader
-     * never sees a partially-restored struct.
-     */
-    cfg_lock();
-    s_cfg = s_defaults;
-    cfg_unlock();
-
-    ESP_LOGI(TAG, "config reset to compiled defaults (uncommitted)");
-    return ESP_OK;
-}
-
 /* ═══════════════════════════════════════════════════════════════════════════
  *  Bulk access
  * ═══════════════════════════════════════════════════════════════════════════ */
@@ -379,26 +338,6 @@ esp_err_t config_get(adsbin_config_t *out_cfg)
     /* A single locked memcpy yields a coherent, self-consistent snapshot. */
     cfg_lock();
     *out_cfg = s_cfg;
-    cfg_unlock();
-
-    return ESP_OK;
-}
-
-esp_err_t config_set(const adsbin_config_t *cfg)
-{
-    if (cfg == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    /* Validate the whole struct before it can become visible to any reader. */
-    esp_err_t err = validate_cfg(cfg);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    /* Atomically swap in the validated replacement (RAM only — not yet flushed).*/
-    cfg_lock();
-    s_cfg = *cfg;
     cfg_unlock();
 
     return ESP_OK;
@@ -442,27 +381,6 @@ esp_err_t config_commit(void)
  *  with a multi-field setter. Each setter validates (where a field has a domain)
  *  then writes the single field, again under the lock.
  * ═══════════════════════════════════════════════════════════════════════════ */
-
-int32_t config_get_tuner_gain(void)
-{
-    cfg_lock();
-    int32_t v = s_cfg.tuner_gain_tenth_db;
-    cfg_unlock();
-    return v;
-}
-
-esp_err_t config_set_tuner_gain(int32_t gain_tenth_db)
-{
-    /* Accept either the AUTO sentinel or any non-negative tenths-dB value. */
-    if (gain_tenth_db != ADSBIN_CFG_GAIN_AUTO && gain_tenth_db < 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    cfg_lock();
-    s_cfg.tuner_gain_tenth_db = gain_tenth_db;
-    cfg_unlock();
-    return ESP_OK;
-}
 
 bool config_get_ref_position(double *out_lat, double *out_lon)
 {

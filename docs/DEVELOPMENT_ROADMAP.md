@@ -2,7 +2,9 @@
 
 ## Current release gate
 
-PR [#31](https://github.com/USAFPride/ADSBin/pull/31) is open as of 2026-12-12. Finish overnight soak, latest map validation, boot crypto self-test optimization (do not weaken authentication), production logging controls, privacy/provenance review and consolidated acceptance before merge. The C6 version warning is a documented unresolved caveat; no blind upgrade. Hardware-backed security is deferred. Record final merged SHA and hardware results before using it as the next baseline.
+PR [#31](https://github.com/USAFPride/ADSBin/pull/31) passed the extended reliability gate on the tested maintenance image. See the [December reliability results](PRODUCTION_ACCEPTANCE.md#pr-31-extended-reliability-acceptance) for scope and outstanding checklist evidence. Keep review, CI and merge separate. Record the merged SHA before establishing the next baseline.
+
+Defer MLAT timestamp ordering and a separate DietPi feedback investigation. Leave C6 firmware and SDIO follow-up, HTTPS, hardware-backed credential protection and ForeFlight/GDL90 outside this change.
 
 ## Advanced demodulation: one coordinated PR after approval and merge
 

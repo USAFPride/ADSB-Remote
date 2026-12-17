@@ -1,5 +1,5 @@
 # ------------------------------------------------------------------------------
-#  components/wifi_link - open Wi-Fi SoftAP on the companion ESP32-C6 (plan S10)
+#  components/wifi_link - protected Wi-Fi SoftAP on the companion ESP32-C6 (plan S10)
 #
 #  Stands up the receiver setup and local management AP. The radio
 #  is remote (on the C6 over SDIO); the esp_wifi_remote hosted backend makes the
@@ -21,4 +21,5 @@ idf_component_register(
         nvs_flash
         esp_wifi_remote
         device_security
+    PRIV_REQUIRES esp_timer
 )

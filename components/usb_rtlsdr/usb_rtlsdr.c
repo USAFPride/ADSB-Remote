@@ -66,7 +66,7 @@ static uint32_t s_diag_urb_counter;
  *  (get_status/get_stats) and the slow control path also take it.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/* The driver lock is RECURSIVE on purpose. The slow control path (set_*, start)
+/* The driver lock is RECURSIVE on purpose. The slow control path (start, stop)
  * holds it while issuing control transfers, and issuing a control transfer
  * pumps usb_host_client_handle_events() — which can synchronously invoke the
  * bulk-IN completion callback on the SAME task. That callback also takes the
@@ -126,7 +126,7 @@ static void set_last_error(usb_rtlsdr_dev_t *d, esp_err_t e)
  *
  *  Each device owns ONE reusable EP0 control transfer and a completion flag the
  *  control callback raises when the transfer finishes. Because all control I/O is
- *  serialised by `lock` (only the slow start/stop/set_* paths issue it), one
+ *  serialised by `lock` (only the slow start/stop paths issue it), one
  *  shared transfer PER DEVICE is sufficient and avoids per-call allocation. The
  *  transfer's `context` carries the owning `usb_rtlsdr_dev_t*` so the callback can
  *  raise the right device's flag.
@@ -933,8 +933,7 @@ static esp_err_t rtl_init_baseband(usb_rtlsdr_dev_t *d)
     err |= rtl_demod_write(d, RTL_DEMOD_ADC_IN,  RTL_DEMOD_ADC_IN_I_ONLY, 1);
     err |= rtl_demod_write(d, RTL_DEMOD_SPEC_INV, RTL_DEMOD_SPEC_INV_ON, 1);
 
-    /* GPIO defaults: drive the bias-tee line low (off) until set_bias_tee asks
-     * for it. Configure GPIO0 as an output. */
+    /* GPIO defaults: drive the bias-tee line low (off) until stream configuration. Configure GPIO0 as an output. */
     err |= rtl_write_reg(d, RTL_SYS_GPD,  RTL_BLK_SYS, (uint16_t)(~RTL_GPIO_BIAS_TEE & 0xFF), 1);
     err |= rtl_write_reg(d, RTL_SYS_GPOE, RTL_BLK_SYS, RTL_GPIO_BIAS_TEE, 1);
     err |= rtl_write_reg(d, RTL_SYS_GPO,  RTL_BLK_SYS, 0x00, 1);
@@ -943,7 +942,7 @@ static esp_err_t rtl_init_baseband(usb_rtlsdr_dev_t *d)
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- *  Full tuner configuration (called from start() and the set_* retune paths).
+ *  Full tuner configuration (called from start()).
  *  All of these run while holding `lock` so the control bus is single-owner.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -1604,9 +1603,7 @@ static esp_err_t open_device(usb_rtlsdr_dev_t *d, uint8_t addr)
 
     /* Read the device's parent hub PORT number — a stable physical identifier
      * (which socket the stick is plugged into), unlike the volatile bus address.
-     * This lets us bind the 1090/978 role to a fixed solder point regardless of
-     * enumeration order or blank EEPROM serials. Logged so the operator can map
-     * each physical port to its role. */
+     * No EEPROM identity is needed to identify the physical port. */
     usb_device_info_t uinfo;
     usb_speed_t dev_speed = USB_SPEED_FULL;
     if (usb_host_device_info(d->dev, &uinfo) == ESP_OK) {
@@ -1635,10 +1632,7 @@ static esp_err_t open_device(usb_rtlsdr_dev_t *d, uint8_t addr)
      * field is ignored — the transfer stays in flight), that single hung request
      * WEDGES the device's EP0: every later control transfer then returns
      * ESP_ERR_NOT_FINISHED and the tuner/baseband bring-up never runs (=> the SDR
-     * never streams, BLK=0). The strings are best-effort and not load-bearing —
-     * the serial is blank on these units anyway and the band role is now bound to
-     * the physical USB PORT, not the serial — so we simply skip them. d->info was
-     * already memset to zero above, leaving product_name/serial as empty strings.
+     * never streams, BLK=0). The 1090 receiver needs no string descriptors.
      */
 
     /* Claim the bulk interface + locate the bulk-IN endpoint. */
@@ -1679,9 +1673,8 @@ static esp_err_t open_device(usb_rtlsdr_dev_t *d, uint8_t addr)
     }
 
     d->state = USB_RTLSDR_STATE_OPEN_IDLE;
-    ESP_LOGI(TAG, "opened RTL-SDR[%d] %04x:%04x '%s' serial '%s'",
-             d->index, d->info.vid, d->info.pid,
-             d->info.product_name, d->info.serial);
+    ESP_LOGI(TAG, "opened RTL-SDR[%d] %04x:%04x",
+             d->index, d->info.vid, d->info.pid);
     return ESP_OK;
 }
 
@@ -1834,13 +1827,11 @@ static void client_event_cb(const usb_host_client_event_msg_t *msg, void *arg)
 
 /**
  * @brief Try to open the pending NEW_DEV into a free slot if it is a supported
- *        dongle, then assign its role and (if intent is latched) start it.
+ *        dongle, then start it if requested.
  *
  * @details
  *   Reads the candidate's device descriptor (a transient open to peek VID/PID),
- *   and if it matches our family, adopts it into the first free slot. The slot's
- *   role is then assigned by stable serial order (with the first-device override
- *   hook honoured); the slot's stream config is seeded from the role's band, and
+ *   and if it matches our family, adopts it into the first free slot. The receiver uses 1090 MHz and
  *   if the global streaming intent is latched the slot is started immediately.
  */
 static void task_try_open_pending(void)
@@ -1881,7 +1872,7 @@ static void task_try_open_pending(void)
     }
 
     /* It is a supported dongle — open it for real under the lock. The open path
-     * reads identity (including the serial), claims the bulk interface and
+     * checks VID/PID, claims the bulk interface and
      * probes the tuner. */
     lock();
     esp_err_t err = open_device(d, addr);
@@ -1997,9 +1988,7 @@ static void task_do_recovery(void)
         close_device(d);
         d->stats.reset_count++;
         d->state  = USB_RTLSDR_STATE_NO_DEVICE;
-        /* Free the slot so a fresh NEW_DEV can be adopted, but KEEP the
-         * seen_serial mapping intact so a replug of the same dongle regains the
-         * same role/index. */
+        /* Allow a supported receiver to be adopted on replug. */
         d->in_use = false;
         unlock();
 
@@ -2019,7 +2008,7 @@ static void task_do_recovery(void)
  * @brief Apply one device's deferred runtime-config requests on the usb_task.
  *
  * @details
- *   This is where Core-1 set_* / start/stop requests actually reach the chip — on
+ *   This is where Core-1 start/stop requests actually reach the chip — on
  *   the one task that owns the USB client event loop. Each dirty flag is cleared
  *   under the lock and the matching chip write is performed (only if the device
  *   is open). Failures are recorded in last_error rather than propagated, since
@@ -2028,13 +2017,9 @@ static void task_do_recovery(void)
  */
 static void apply_device_config(usb_rtlsdr_dev_t *d)
 {
-    /* Snapshot + clear the dirty flags under the lock so a concurrent set_* that
+    /* Snapshot + clear the dirty flags under the lock so a concurrent request that
      * lands mid-apply simply re-arms for the next pass. */
     lock();
-    bool d_freq  = d->cfg_dirty_freq;  d->cfg_dirty_freq  = false;
-    bool d_rate  = d->cfg_dirty_rate;  d->cfg_dirty_rate  = false;
-    bool d_gain  = d->cfg_dirty_gain;  d->cfg_dirty_gain  = false;
-    bool d_bias  = d->cfg_dirty_bias;  d->cfg_dirty_bias  = false;
     bool d_start = d->cfg_dirty_start; d->cfg_dirty_start = false;
     bool d_stop  = d->cfg_dirty_stop;  d->cfg_dirty_stop  = false;
     bool have_dev = (d->dev != NULL);
@@ -2064,42 +2049,6 @@ static void apply_device_config(usb_rtlsdr_dev_t *d)
         }
     }
 
-    /* The per-knob retunes only make sense with a device open. */
-    if (!have_dev) {
-        return;
-    }
-
-    /* Re-program the resampler first (it resets the sample pipe), then the LO,
-     * then gain, then the bias-tee GPIO. Order mirrors a fresh stream bring-up. */
-    if (d_rate) {
-        d->mlat_clock_invalid = true; /* Resampler reset invalidates sample clock. */
-        lock();
-        esp_err_t err = rtl_set_sample_rate(d, d->sample_rate_sps);
-        /* Re-assert the IF-NCO after a rate change so the low-IF down-convert is
-         * never silently lost on a runtime retune (mirrors the start path's
-         * rate -> if_freq order). */
-        if (err == ESP_OK) err = rtl_set_if_freq(d, R820T_IF_FREQ_HZ);
-        unlock();
-        if (err != ESP_OK) set_last_error(d, err);
-    }
-    if (d_freq) {
-        lock();
-        esp_err_t err = configure_frequency_locked(d);
-        unlock();
-        if (err != ESP_OK) set_last_error(d, err);
-    }
-    if (d_gain) {
-        lock();
-        esp_err_t err = configure_gain_locked(d);
-        unlock();
-        if (err != ESP_OK) set_last_error(d, err);
-    }
-    if (d_bias) {
-        lock();
-        esp_err_t err = configure_bias_tee_locked(d);
-        unlock();
-        if (err != ESP_OK) set_last_error(d, err);
-    }
 }
 
 /**
@@ -2422,7 +2371,7 @@ esp_err_t usb_rtlsdr_deinit(void)
 }
 
 /* kick_task() is defined further down with the deferred-config helpers, but the
- * start/stop/set_* entry points above it are the first callers — declare it here. */
+ * start/stop entry points above it are the first callers — declare it here. */
 static inline void kick_task(void);
 
 esp_err_t usb_rtlsdr_start(const usb_rtlsdr_stream_config_t *stream_cfg)
@@ -2434,7 +2383,7 @@ esp_err_t usb_rtlsdr_start(const usb_rtlsdr_stream_config_t *stream_cfg)
     /* Legacy device-0 (1090) shim. Resolve the per-stream config into device 0
      * (defaults for zero fields) so an explicit start() with a 1090 cfg still
      * configures dev0 exactly as the single-dongle build did. The stream_cfg's
-     * device_index is ignored — the band follows the device's role. */
+     * device_index is ignored — the receiver uses 1090 MHz. */
     usb_rtlsdr_dev_t *d0 = &s_ctx.dev[0];
     lock();
     if (stream_cfg) {
@@ -2451,7 +2400,7 @@ esp_err_t usb_rtlsdr_start(const usb_rtlsdr_stream_config_t *stream_cfg)
     /* Latch the GLOBAL streaming intent (so a dongle that enumerates LATER still
      * auto-starts) and ask the usb_task to bring dev0's stream up. We never touch
      * the chip from here — start() may be called from Core 1, and only the
-     * usb_task is allowed to drive the USB client (see set_* note). If no dongle
+     * usb_task is allowed to drive the USB client. If no dongle
      * is connected yet the intent persists and the open path auto-starts on
      * enumeration. dev0's want_stream is also latched immediately for the case
      * where dev0 is already open. */
@@ -2518,7 +2467,7 @@ esp_err_t usb_rtlsdr_start_index(int idx, const usb_rtlsdr_stream_config_t *cfg)
 
     /* Store cfg into the target slot, latch ITS streaming intent + start bit. The
      * GLOBAL latch is also raised so a not-yet-enumerated dongle still auto-starts
-     * when it appears. The band still follows the device's role; cfg fields that
+     * when it appears. Stream settings that
      * matter (gain/ppm/bias) are applied to this slot. */
     usb_rtlsdr_dev_t *d = &s_ctx.dev[idx];
     lock();
@@ -2602,96 +2551,12 @@ esp_err_t usb_rtlsdr_get_device_info_index(int idx, usb_rtlsdr_device_info_t *ou
     return present ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 
-/* ═══════════════════════════════════════════════════════════════════════════
- *  Public API — runtime tuning (safe from Core 1 while streaming).
- *
- *  CRITICAL DESIGN POINT. ALL chip control I/O (control transfers + the event
- *  pump they require) must happen on the single usb_task — the USB Host client
- *  event loop is single-owner, and a Core-1 caller pumping it concurrently with
- *  the Core-0 task would corrupt the stack. So a set_* from Core 1 only stores
- *  the new value (under the lock) and raises a "dirty" flag; the usb_task picks
- *  it up and applies it to the chip on its next pass. The call returns ESP_OK
- *  for "request accepted" — the chip-write result surfaces via get_status's
- *  last_error if it fails. When no device is open the value is simply stored.
- *
- *  The legacy set_* entry points target DEVICE 0 (the 1090 slot).
- * ═══════════════════════════════════════════════════════════════════════════ */
-
 /** @brief Wake the usb_task so it services a freshly-raised dirty flag now. */
 static inline void kick_task(void)
 {
     if (s_ctx.task) {
         xTaskNotify(s_ctx.task, 0, eNoAction);
     }
-}
-
-esp_err_t usb_rtlsdr_set_center_freq(uint32_t freq_hz)
-{
-    if (!s_ctx.inited) return ESP_ERR_INVALID_STATE;
-    if (freq_hz == 0)  return ESP_ERR_INVALID_ARG;
-
-    usb_rtlsdr_dev_t *d = &s_ctx.dev[0];
-    lock();
-    d->center_freq_hz  = freq_hz;
-    d->cfg_dirty_freq  = true;      /* usb_task re-tunes the LO.              */
-    unlock();
-    kick_task();
-    return ESP_OK;
-}
-
-esp_err_t usb_rtlsdr_set_sample_rate(uint32_t sample_rate_sps)
-{
-    if (!s_ctx.inited)        return ESP_ERR_INVALID_STATE;
-    if (sample_rate_sps == 0) return ESP_ERR_INVALID_ARG;
-
-    usb_rtlsdr_dev_t *d = &s_ctx.dev[0];
-    lock();
-    d->sample_rate_sps = sample_rate_sps;
-    d->cfg_dirty_rate  = true;      /* usb_task re-programs the resampler.    */
-    unlock();
-    kick_task();
-    return ESP_OK;
-}
-
-esp_err_t usb_rtlsdr_set_tuner_gain(usb_rtlsdr_gain_mode_t mode, int gain_tenth_db)
-{
-    if (!s_ctx.inited) return ESP_ERR_INVALID_STATE;
-
-    usb_rtlsdr_dev_t *d = &s_ctx.dev[0];
-    lock();
-    d->gain_mode      = mode;
-    d->gain_tenth_db  = gain_tenth_db;
-    d->cfg_dirty_gain = true;       /* usb_task re-applies tuner gain.        */
-    unlock();
-    kick_task();
-    return ESP_OK;
-}
-
-esp_err_t usb_rtlsdr_set_freq_correction(int ppm)
-{
-    if (!s_ctx.inited) return ESP_ERR_INVALID_STATE;
-
-    usb_rtlsdr_dev_t *d = &s_ctx.dev[0];
-    lock();
-    d->freq_correction_ppm = ppm;
-    /* The ppm trim is folded into the LO on the next retune. */
-    d->cfg_dirty_freq = true;
-    unlock();
-    kick_task();
-    return ESP_OK;
-}
-
-esp_err_t usb_rtlsdr_set_bias_tee(bool enable)
-{
-    if (!s_ctx.inited) return ESP_ERR_INVALID_STATE;
-
-    usb_rtlsdr_dev_t *d = &s_ctx.dev[0];
-    lock();
-    d->bias_tee_enable = enable;
-    d->cfg_dirty_bias  = true;      /* usb_task drives the GPIO.              */
-    unlock();
-    kick_task();
-    return ESP_OK;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

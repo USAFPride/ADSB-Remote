@@ -43,6 +43,8 @@ jobs:
           python3 tools/bench/native/run_position_tests.py
           python3 tools/bench/native/run_beast_tests.py
           python3 tools/bench/native/replay_iq.py --self-test
+          node tools/bench/native/test_rf_window.js
+          node tools/bench/native/test_public_map.js
 
   build:
     needs: host-tests

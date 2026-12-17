@@ -350,14 +350,7 @@ typedef struct {
                                           *   bulk fault dropped urbs_inflight to 0
                                           *   and nothing ever restarted it.       */
 
-    /* ---- deferred runtime-tune requests (set by Core-1 set_*; applied by the
-     *      single usb_task so ALL USB I/O stays on one task). Each bit asks the
-     *      task to push the matching already-stored config field to the chip.
-     *      These requests apply to the active receiver. ---- */
-    volatile bool    cfg_dirty_freq;     /**< Re-tune the LO.                    */
-    volatile bool    cfg_dirty_rate;     /**< Re-program the resampler.          */
-    volatile bool    cfg_dirty_gain;     /**< Re-apply tuner gain.               */
-    volatile bool    cfg_dirty_bias;     /**< Re-drive the bias-tee GPIO.        */
+    /* Start and stop requests are applied only by the USB task. */
     volatile bool    cfg_dirty_start;    /**< Start streaming when possible.     */
     volatile bool    cfg_dirty_stop;     /**< Stop streaming.                    */
 
@@ -384,7 +377,7 @@ typedef struct {
  *  a ::usb_rtlsdr_dev_t with its own ring, URBs, tuner shadow and stats.
  *
  *  All cross-thread access to any mutable per-device field still goes through
- *  `lock` so a Core-1 set_* / get_* call cannot tear a value the Core-0
+ *  `lock` so a Core-1 start or status call cannot tear a value the Core-0
  *  completion path is updating — there is exactly one lock for every slot.
  * ═══════════════════════════════════════════════════════════════════════════ */
 typedef struct {
