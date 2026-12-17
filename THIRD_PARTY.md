@@ -144,6 +144,17 @@ ADSBin's project license is unchanged. It does not replace
 or impose new restrictions on independently licensed
 third-party components.
 
+## PR 31 profile inventory
+
+The local ESP-IDF 6.0.3 inventory contains nine managed packages. The 13 installed license files found at package roots and in nested directories match retained license text after line-ending normalization. The Wi-Fi remote over EPPP package declares its license without a root license file. No new third-party implementation was added in this batch.
+
+| Profile | Managed archive members extracted by the application linker |
+|---|---|
+| LAN | cJSON, ESP-Hosted, ESP Wi-Fi Remote, USB |
+| VPN and maintenance | LAN set plus ESPHome WireGuard and libsodium |
+
+The resolver also brings in EPPP Link, ESP Serial Slave Link and Wi-Fi Remote over EPPP. They did not contribute application archive members in the reviewed maps. Keep their notices and upstream dependency declarations. `tools/validation/check_build.py` checks the GNU linker archive inventory in each profile. Archive extraction can include discarded sections and does not inventory ROM, the bootloader or every toolchain library. The distribution review above remains necessary.
+
 ## How to add an entry
 1. Add the dependency's full license file under `licenses/<name>-LICENSE.txt`.
 2. Preserve all required upstream copyright/attribution notices in the source files.

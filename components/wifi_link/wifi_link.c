@@ -1,6 +1,6 @@
 /**
  * @file    wifi_link.c
- * @brief   Open Wi-Fi SoftAP bring-up on the companion ESP32-C6 (plan S10).
+ * @brief   Protected Wi-Fi SoftAP bring-up on the companion ESP32-C6 (plan S10).
  *
  * @details
  *   The textbook ESP-IDF SoftAP sequence - NVS, netif, event loop,
@@ -35,11 +35,10 @@
 #include "sdkconfig.h"        /* CONFIG_ADSBIN_AP_* defaults.                     */
 #include "esp_log.h"          /* Diagnostic logging (Core-1, non-hot-path).      */
 #include "esp_err.h"
-#include "esp_mac.h"          /* MACSTR / MAC2STR for the join/leave diagnostics. */
 #include "esp_event.h"        /* Default event loop + WIFI_EVENT handler.        */
 #include "esp_netif.h"        /* esp_netif_init / create_default_wifi_ap.        */
 #include "esp_wifi.h"         /* esp_wifi_init / set_mode / set_config / start.  */
-#include "nvs_flash.h"        /* nvs_flash_init / erase recovery (matches config).*/
+#include "nvs_flash.h"        /* nvs_flash_init; preserve credentials on error.*/
 
 /* Kconfig-backed fallbacks. The API always wins; these only fill blanks so a
  * caller can pass a partly-zeroed cfg and still get a sane AP. */
@@ -76,13 +75,13 @@ static void wifi_ap_event_handler(void *arg, esp_event_base_t base,
     switch (id) {
     case WIFI_EVENT_AP_STACONNECTED: {
         const wifi_event_ap_staconnected_t *e = (const wifi_event_ap_staconnected_t *)data;
-        ESP_LOGI(TAG, "station joined: " MACSTR " (aid %u)", MAC2STR(e->mac), e->aid);
+        ESP_LOGI(TAG, "station joined (aid %u)", e->aid);
         s_ap_up = true;   /* Association proves the AP is live. */
         break;
     }
     case WIFI_EVENT_AP_STADISCONNECTED: {
         const wifi_event_ap_stadisconnected_t *e = (const wifi_event_ap_stadisconnected_t *)data;
-        ESP_LOGI(TAG, "station left: " MACSTR " (aid %u)", MAC2STR(e->mac), e->aid);
+        ESP_LOGI(TAG, "station left (aid %u)", e->aid);
         break;
     }
     default:
@@ -99,16 +98,7 @@ static esp_err_t ensure_nvs(void)
         return ESP_OK;   /* Already initialized by another component. */
     }
 
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_LOGW(TAG, "NVS unusable (%s) - erasing and retrying", esp_err_to_name(err));
-        err = nvs_flash_erase();
-        if (err == ESP_OK) {
-            err = nvs_flash_init();
-        }
-        if (err == ESP_ERR_INVALID_STATE) {
-            err = ESP_OK;
-        }
-    }
+    /* Never erase the credential-bearing partition on a Wi-Fi init error. */
     return err;
 }
 
@@ -177,7 +167,7 @@ esp_err_t wifi_link_start_ap(const wifi_link_ap_cfg_t *cfg)
         ESP_LOGW(TAG, "could not register WIFI_EVENT handler: %s", esp_err_to_name(err));
     }
 
-    /* 4. AP mode + open-AP config. */
+    /* 4. AP mode + WPA2 AP config. */
     err = esp_wifi_set_mode(WIFI_MODE_AP);
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_wifi_set_mode(AP) failed: %s", esp_err_to_name(err));
@@ -197,8 +187,13 @@ esp_err_t wifi_link_start_ap(const wifi_link_ap_cfg_t *cfg)
     memcpy(wc.ap.ssid, ssid, ssid_len);
     wc.ap.ssid_len       = (uint8_t)ssid_len;
     wc.ap.channel        = channel;
-    wc.ap.authmode = WIFI_AUTH_OPEN;
-    /* AP is intentionally open; HTTP administration requires authentication. */
+    char setup_code[33]={0};
+    err=device_security_setup_ap_code(setup_code,sizeof(setup_code));
+    if(err!=ESP_OK)return err; /* Never fall back to an open network. */
+    memcpy(wc.ap.password,setup_code,32u);
+    volatile char *clear=setup_code;
+    for(unsigned i=0;i<sizeof(setup_code);++i)clear[i]=0;
+    wc.ap.authmode = WIFI_AUTH_WPA2_PSK;
     wc.ap.max_connection = maxconn;
 
     /* esp_wifi_set_config takes a non-const wifi_config_t* in IDF v6. */
@@ -218,8 +213,8 @@ esp_err_t wifi_link_start_ap(const wifi_link_ap_cfg_t *cfg)
 
     s_ap_up   = true;
     s_started = true;
-    ESP_LOGI(TAG, "SoftAP up: ssid=%s ch=%u max_clients=%u secured=%d",
-             ssid, channel, maxconn, 0);
+    ESP_LOGI(TAG, "SoftAP up: ch=%u max_clients=%u secured=%d",
+             channel, maxconn, 1);
     return ESP_OK;
 }
 

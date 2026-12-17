@@ -10,6 +10,7 @@
 #include "esp_log.h"
 #include "nvs.h"
 #include "cJSON.h"
+#include "web_request.h"
 #include "web_ui.h"
 #include "web_auth.h"
 #include "device_security.h"
@@ -37,7 +38,7 @@ static esp_err_t metadata(httpd_req_t *r){
     size_t public_len=0;
     const bool public_saved=nvs_get_str(n,"wg_public",NULL,&public_len)==ESP_OK && public_len==45;
     const char *keys[]={"wifi_ssid","beast_host","beast_port",
-                        "wg_endpoint","wg_ip","wg_port","beast_enabled","wg_mgmt_ip","wg_enabled"};
+                        "wg_endpoint","wg_ip","wg_port","beast_enabled","wg_mgmt_ip","wg_enabled","mlat_fb_port"};
     cJSON *root=cJSON_CreateObject();
     cJSON_AddBoolToObject(root,"stored",true);
     cJSON_AddBoolToObject(root,"wifi_password_entry_enabled",true);
@@ -45,6 +46,7 @@ static esp_err_t metadata(httpd_req_t *r){
     cJSON_AddBoolToObject(root,"wg_public_configured",public_saved);
     cJSON_AddBoolToObject(root,"wg_private_configured",device_security_has_secret("wg_private"));
     cJSON_AddBoolToObject(root,"wg_psk_configured",device_security_has_secret("wg_psk"));
+    cJSON_AddBoolToObject(root,"mlat_fb_token_configured",device_security_has_secret("mlat_fb_token"));
     for(unsigned i=0;i<sizeof(keys)/sizeof(keys[0]);i++){
         size_t size=0;
         if(nvs_get_str(n,keys[i],NULL,&size)==ESP_OK && size>0){
@@ -82,7 +84,7 @@ static esp_err_t save(httpd_req_t *r){
         if(n<=0){clear_bytes(body,sizeof(body));return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Incomplete request");}
         got+=n;
     }
-    cJSON *root=cJSON_Parse(body);
+    cJSON *root=web_flat_body(body,got) ? cJSON_ParseWithOpts(body,NULL,true) : NULL;
     clear_bytes(body,sizeof(body));
     if(!root||!cJSON_IsObject(root)){
         clear_config_json(root);
@@ -90,8 +92,8 @@ static esp_err_t save(httpd_req_t *r){
     }
     const char *keys[]={"wifi_ssid","beast_host","beast_port",
                         "wg_public","wg_endpoint","wg_ip","wg_port",
-                        "wifi_pass","beast_enabled","wg_private","wg_psk","wg_mgmt_ip","wg_enabled"};
-    const size_t limits[]={32,45,5,44,128,15,5,63,1,44,44,15,1};
+                        "wifi_pass","beast_enabled","wg_private","wg_psk","wg_mgmt_ip","wg_enabled","mlat_fb_port","mlat_fb_token"};
+    const size_t limits[]={32,45,5,44,128,15,5,63,1,44,44,15,1,5,64};
     for(const cJSON *item=root->child;item;item=item->next){
         int idx=-1;
         for(unsigned i=0;i<sizeof(keys)/sizeof(keys[0]);i++)if(item->string&&strcmp(item->string,keys[i])==0){idx=(int)i;break;}
@@ -124,7 +126,10 @@ static esp_err_t save(httpd_req_t *r){
                 return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Test Wi-Fi password must be 8-63 characters");
             }
         }
-        if((idx==2||idx==6)&&item->valuestring[0]){
+        if(idx==14 && (strlen(item->valuestring)!=64 || strspn(item->valuestring,"0123456789abcdef")!=64)){
+            clear_config_json(root);return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Invalid feedback token");
+        }
+        if((idx==2||idx==6||idx==13)&&item->valuestring[0]){
             char *end=NULL;long port=strtol(item->valuestring,&end,10);
             if(!end||*end||port<1||port>65535){
                 clear_config_json(root);return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Invalid port");
@@ -146,7 +151,7 @@ static esp_err_t save(httpd_req_t *r){
     esp_err_t err=nvs_open("web_cfg",NVS_READWRITE,&n);
     if(err==ESP_OK){
         for(const cJSON *item=root->child;item;item=item->next){
-            if(!strcmp(item->string,"wifi_pass") || !strcmp(item->string,"wg_private") || !strcmp(item->string,"wg_psk"))
+            if(!strcmp(item->string,"wifi_pass") || !strcmp(item->string,"wg_private") || !strcmp(item->string,"wg_psk") || !strcmp(item->string,"mlat_fb_token"))
                 err=device_security_set_secret(item->string,item->valuestring);
             else err=nvs_set_str(n,item->string,item->valuestring);
             if(err!=ESP_OK)break;
@@ -214,7 +219,7 @@ static esp_err_t connect_start(httpd_req_t *r) {
         if(n<=0) {clear_bytes(body,sizeof(body));return httpd_resp_send_err(r,HTTPD_400_BAD_REQUEST,"Incomplete body");}
         count+=n;
     }
-    cJSON *obj=cJSON_Parse(body);
+    cJSON *obj=web_flat_body(body,count) ? cJSON_ParseWithOpts(body,NULL,true) : NULL;
     clear_bytes(body,sizeof(body));
     cJSON *ssid=obj?cJSON_GetObjectItemCaseSensitive(obj,"ssid"):NULL;
     cJSON *pass=obj?cJSON_GetObjectItemCaseSensitive(obj,"password"):NULL;

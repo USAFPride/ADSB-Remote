@@ -339,6 +339,8 @@ See [live aircraft map documentation](docs/LIVE_AIRCRAFT_MAP.md).
 
 ## Serial diagnostics
 
+Use **System ? Serial diagnostics** after login. Choose **Normal** for minute health totals, **Detailed** for ten-second receiver and forwarding counters, or **Debug** for profiling. Select **Apply until reboot**. Use **Refresh diagnostics** to check the active mode. Reboot restores Normal. Keep serial output private, especially the physical setup credential. See the [acceptance checklist](docs/PRODUCTION_ACCEPTANCE.md#pr-31-hardware-checklist).
+
 The serial console provides firmware logs and a read-only
 receiver status command:
 
@@ -443,9 +445,9 @@ The standalone receiver cleanup has passed local
 compilation for LAN, VPN and maintenance build profiles,
 along with the offline host regression suite.
 
-Hardware regression testing of the cleaned firmware,
-network recovery, long-duration acquisition and MLAT
-performance are separate acceptance requirements.
+The December 15 maintenance image passed the extended
+[receiver reliability gate](docs/PRODUCTION_ACCEPTANCE.md#pr-31-extended-reliability-acceptance).
+That record identifies the tested ELF and limits of the field evidence.
 
 Current development priorities are:
 
@@ -479,3 +481,7 @@ It is not certified for navigation, separation, collision
 avoidance or other safety-critical functions.
 
 See [DISCLAIMER.md](DISCLAIMER.md).
+
+## Development handoff
+
+See [AGENTS.md](AGENTS.md) for coding-agent instructions and [architecture](docs/ARCHITECTURE.md), [roadmap](docs/DEVELOPMENT_ROADMAP.md), [baseline](docs/PERFORMANCE_BASELINE.md), [benchmark protocol](docs/BENCHMARK_RESULTS.md), [security policy](docs/SECURITY_POLICY.md), and [hardware validation](docs/HARDWARE_VALIDATION.md) for the coordinated development workflow.

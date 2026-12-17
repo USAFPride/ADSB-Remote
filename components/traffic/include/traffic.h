@@ -49,7 +49,7 @@ typedef struct {
                                         Default 60000.                          */
     uint32_t position_stale_ms;    /**< Clear position (keep target) if the fix
                                         is older than this. Default 30000.      */
-    bool     enable_sanity_filter; /**< Reject impossible lat/lon. Default on.   */
+    bool     enable_sanity_filter; /**< Legacy setting; geographic safety checks always on. */
 } traffic_config_t;
 
 /** @brief Outcome of one ingest (reported via out_result). */
@@ -57,7 +57,7 @@ typedef enum {
     TRAFFIC_INGEST_NEW = 0,          /**< Created a new target.                  */
     TRAFFIC_INGEST_UPDATED,          /**< Merged into an existing target.        */
     TRAFFIC_INGEST_POSITION_FIX,     /**< Merge produced a newly-valid position. */
-    TRAFFIC_INGEST_FILTERED_SANITY,  /**< Dropped by sanity check.               */
+    TRAFFIC_INGEST_FILTERED_SANITY,  /**< Position rejected; other fields merged. */
     TRAFFIC_INGEST_FULL_EVICTED,     /**< Table full; an old target was evicted. */
 } traffic_ingest_result_t;
 
@@ -68,10 +68,14 @@ typedef struct {
     uint64_t total_updated;
     uint64_t total_position_fixes;
     uint64_t filtered_sanity;
+    uint64_t filtered_range;
+    uint64_t filtered_motion;
     uint64_t total_expired;
     uint16_t peak_live_count;
     uint16_t current_live_count;
-    float peak_range_nm; /**< Maximum valid relative range observed since boot. */
+    uint16_t extended_squitter_count;
+    uint16_t mode_s_only_count;
+    float peak_range_nm; /**< Maximum accepted range since boot or receiver reference change. */
     bool peak_range_valid;
 } traffic_stats_t;
 

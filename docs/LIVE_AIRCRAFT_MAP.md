@@ -48,3 +48,7 @@ Validation: incognito window opens full map and shows stored receiver marker/rin
 
 ### Landing page control refinement
 Street tiles are always enabled (offline grid fallback remains). Range rings default visible and can be hidden or restored independently of radar on either public or authenticated map. Visibility resets to enabled on authentication transitions or reload. User confirmed the expected unauthenticated endpoint HTTP statuses and all 16 initial functional/regression checklist items. Retest both toggles, pan/zoom, refresh and authentication transitions after this change.
+
+## Public receiver status
+
+The shared status row follows the public map controls and radar attribution, with uptime immediately below. The authenticated dashboard retains its own placement. The local read-only `/api/map/status` endpoint supplies bounded health and uptime without exposing private management data. Its three-second visible-page poll is independent of aircraft and origin responses. Missing or expired responses clear the row. A reconnect invalidates prior Beast feedback until the new connection has fresh evidence. See [hardware validation](HARDWARE_VALIDATION.md#pr-31-public-map-and-diagnostic-timing-retest).

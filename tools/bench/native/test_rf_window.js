@@ -1,0 +1,35 @@
+// Run: node tools/bench/native/test_rf_window.js
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+const vm=require('node:vm');
+const html=fs.readFileSync(require('node:path').join(__dirname,'../../../components/web_ui/index.html'),'utf8');
+const start=html.indexOf('let rfHistory=[];');
+const end=html.indexOf('function serviceStatus(',start);
+assert(start>=0&&end>start);
+const nodes={};
+const ctx=vm.createContext({$:id=>nodes[id]||(nodes[id]={textContent:''}),fmt:String});
+vm.runInContext(html.slice(start,end),ctx);
+const sample=(ms,n)=>({uptime_ms:ms,frames_validated:n,adsb_validated:Math.floor(n/2)});
+const send=(ms,n)=>ctx.renderMessageRates(sample(ms,n));
+const history=()=>vm.runInContext('rfHistory',ctx);
+const blank=()=>{
+ for(const id of ['messageRate','adsbRate'])assert.equal(nodes[id].textContent,'\u2014');
+};
+send(1000,1000);send(4000,1060);send(7000,1120);send(10000,1180);send(13000,1240);
+assert.equal(nodes.messageRate.textContent,'20');
+assert.equal(nodes.adsbRate.textContent,'10');
+assert.equal(history()[0].ms,4000);
+assert.equal(history().at(-1).frames_validated-history()[0].frames_validated,180);
+send(13000,1250);assert.equal(history().length,4);
+send(500,3);blank();
+send(3500,63);assert.equal(nodes.messageRate.textContent,'20');
+send(40000,100);blank();
+send(43000,100);assert.equal(nodes.messageRate.textContent,'0');
+send(44000,1);blank();
+send(45000,NaN);blank();assert.equal(history().length,0);
+send(1000,100);send(3000,115);
+assert.equal(nodes.messageRate.textContent,'8');
+ctx.resetMessageRates();blank();
+for(let i=0;i<10000;i++)send(1000+i,100+i);
+assert.equal(history().length,8);
+console.log('Rolling RF window regression: PASS');

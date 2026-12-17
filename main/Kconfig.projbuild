@@ -1,13 +1,13 @@
 
 menu "ADSBin web management"
     config ADSBIN_WEB_HTTP_CONFIG
-        bool "Enable bench-only HTTP bench configuration including temporary test Wi-Fi password"
+        bool "Enable authenticated local HTTP configuration"
         default y
         help
             Enables authenticated HTTP configuration on port 80. Wi-Fi and
             WireGuard secrets use the reversible development vault; HTTP is
-            plaintext and the vault key is stored in ordinary NVS. Use test
-            credentials on isolated trusted networks only. No production
+            plaintext and the vault key is stored in ordinary NVS. Use unique,
+            revocable credentials on isolated trusted networks only. No
             physical-extraction protection.
 
 endmenu
@@ -33,7 +33,7 @@ menu "ADSBin"
         string "WiFi setup AP SSID"
         default "ADSBin"
         help
-            Name of the OPEN (no-password) WiFi network the on-board ESP32-C6
+            Name of the protected setup WiFi network the on-board ESP32-C6
             broadcasts for receiver setup and local management.
 
     config ADSBIN_AP_CHANNEL

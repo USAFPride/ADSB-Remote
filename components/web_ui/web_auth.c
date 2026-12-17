@@ -3,6 +3,9 @@
  * Public IPv4 and native IPv6 are denied; VPN access requires the explicit source allowlist and IP guard. Cookies are host-only, HttpOnly, SameSite=Strict.
  * All mutating routes require JSON and same-origin browser requests. */
 #include "web_auth.h"
+#include <stdatomic.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "device_security.h"
 #include "remote_wireguard.h"
 #include "esp_netif.h"
@@ -12,6 +15,7 @@
 #include "lwip/sockets.h"
 #include "lwip/inet.h"
 #include "cJSON.h"
+#include "web_request.h"
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
@@ -101,9 +105,7 @@ bool web_auth_local(httpd_req_t *r,bool ap_only) {
     }
     if(!ap_only && device_security_configured() && remote_wireguard_management_allowed(peer,local)) return true;
     if(!ap_only && device_security_configured() && on_interface("WIFI_STA_DEF",peer,local)) return true;
-    char p[INET_ADDRSTRLEN]={0},l[INET_ADDRSTRLEN]={0};
-    inet_ntop(AF_INET,&peer,p,sizeof(p)); inet_ntop(AF_INET,&local,l,sizeof(l));
-    ESP_LOGW("web_auth","Rejected management peer=%s local=%s AP-only=%d",p,l,ap_only);
+    ESP_LOGW("web_auth","Rejected management request AP-only=%d",ap_only);
     return false;
 }
 void web_auth_headers(httpd_req_t *r) {
@@ -193,18 +195,30 @@ static bool public_route(httpd_req_t *r,bool ap_only,bool post) {
 bool web_auth_public_read(httpd_req_t *r) {
     return r->method == HTTP_GET && public_route(r,false,false);
 }
+static void wipe_bytes(void *p,size_t n) {
+    volatile unsigned char *v=p;
+    while(n--)*v++=0;
+}
+static void wipe_json(cJSON *root) {
+    if(root)for(cJSON *v=root->child;v;v=v->next)
+        if(cJSON_IsString(v)&&v->valuestring)wipe_bytes(v->valuestring,strlen(v->valuestring));
+    cJSON_Delete(root);
+}
 static cJSON *read_json(httpd_req_t *r) {
     char body[400]={0};
     if(r->content_len<2||r->content_len>=sizeof(body)) return NULL;
     int got=0;
     while(got<r->content_len) {
         int n=httpd_req_recv(r,body+got,r->content_len-got);
-        if(n<=0) { memset(body,0,sizeof(body)); return NULL; }
+        if(n<=0) { wipe_bytes(body,sizeof(body)); return NULL; }
         got+=n;
     }
-    cJSON *root=cJSON_Parse(body);
-    memset(body,0,sizeof(body));
-    if(!cJSON_IsObject(root)) { cJSON_Delete(root); return NULL; }
+    cJSON *root=web_flat_body(body,got) ? cJSON_ParseWithOpts(body,NULL,true) : NULL;
+    wipe_bytes(body,sizeof(body));
+    if(!cJSON_IsObject(root)) { wipe_json(root); return NULL; }
+    for (const cJSON *a=root->child; a; a=a->next)
+        for (const cJSON *b=a->next; b; b=b->next)
+            if (strcmp(a->string,b->string)==0) { wipe_json(root); return NULL; }
     return root;
 }
 static const char *field(cJSON *root,const char *name) {
@@ -223,56 +237,193 @@ static esp_err_t state(httpd_req_t *r) {
     if(!device_security_configured()) return json(r,"{\"configured\":false,\"authenticated\":false}");
     return json(r,find_session(r)?"{\"configured\":true,\"authenticated\":true}":"{\"configured\":true,\"authenticated\":false}");
 }
+/* Bound CPU priority on the less frequent setup/change paths too. These
+ * mutations remain serialized on HTTPD, including session invalidation. */
+static bool account_operation(bool store, const char *pass)
+{
+    UBaseType_t priority=uxTaskPriorityGet(NULL);
+    int64_t start=esp_timer_get_time();
+    ESP_LOGI("auth_timing","account_start_us=%lld store=%u",(long long)start,(unsigned)store);
+    if(priority>1) vTaskPrioritySet(NULL,1);
+    bool ok=store ? device_security_set_password(pass)==ESP_OK
+                  : device_security_check_password(pass);
+    if(priority>1) vTaskPrioritySet(NULL,priority);
+    int64_t end=esp_timer_get_time();
+    ESP_LOGI("auth_timing","account_end_us=%lld elapsed_us=%lld store=%u",
+             (long long)end,(long long)(end-start),(unsigned)store);
+    return ok;
+}
+
 static esp_err_t setup(httpd_req_t *r) {
     if(!public_route(r,true,true)) return ESP_OK;
     if(device_security_configured()) return forbidden(r,"Already initialized");
     cJSON *root=read_json(r);
     const char *pass=root?field(root,"password"):NULL,*confirm=root?field(root,"confirm"):NULL;
     bool valid=device_security_valid_password(pass)&&confirm&&!strcmp(pass,confirm);
-    esp_err_t e=valid?device_security_set_password(pass):ESP_ERR_INVALID_ARG;
-    cJSON_Delete(root);
+    bool saved=valid && account_operation(true,pass);
+    wipe_json(root);
     if(!valid) return bad(r,"Passwords must match: 12-63 printable ASCII characters");
-    if(e!=ESP_OK) return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Secure setup failed");
+    if(!saved) return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Secure setup failed");
     memset(sessions,0,sizeof(sessions));
     return json(r,"{\"saved\":true,\"restart\":false}");
 }
 static void fail_login(void) {
-    invalid_attempts++;
-    unsigned shift=invalid_attempts>5?5:invalid_attempts;
-    next_login=esp_timer_get_time()+(LOGIN_BASE_US<<shift);
+    if(invalid_attempts<5) ++invalid_attempts;
+    next_login=esp_timer_get_time()+(LOGIN_BASE_US<<invalid_attempts);
 }
-static esp_err_t login(httpd_req_t *r) {
+/* Only HTTPD mutates sessions and rate limits. One async request owns this
+ * slot until HTTPD has replied and the worker has released the socket. */
+typedef enum { LOGIN_IDLE, LOGIN_ACTIVE, LOGIN_DELIVERY_FAILED } login_state_t;
+static _Atomic login_state_t login_state;
+static TaskHandle_t login_worker_task;
+static struct {
+    httpd_req_t *request;
+    char password[64];
+    int64_t accepted_us;
+    bool correct;
+} pending_login;
+static _Atomic bool reply_done;
+
+static bool login_busy(void)
+{
+    login_state_t state = atomic_load(&login_state);
+    if (state == LOGIN_ACTIVE) return true;
+    if (state == LOGIN_DELIVERY_FAILED) {
+        /* A dispatch failure must not permit bypassing the failed-attempt delay. */
+        fail_login();
+        atomic_store(&login_state, LOGIN_IDLE);
+    }
+    return false;
+}
+
+static esp_err_t login_unavailable(httpd_req_t *r)
+{
+    httpd_resp_set_status(r,"503 Service Unavailable");
+    httpd_resp_set_hdr(r,"Retry-After","5");
+    return httpd_resp_sendstr(r,"Authentication temporarily busy");
+}
+
+static esp_err_t reject_login(httpd_req_t *r)
+{
+    fail_login();
+    httpd_resp_set_status(r,"401 Unauthorized");
+    return httpd_resp_sendstr(r,"Incorrect password");
+}
+
+static esp_err_t issue_session(httpd_req_t *r)
+{
+    uint32_t peer,local;
+    if(!device_security_configured() || !web_auth_local(r,false) || !endpoints(r,&peer,&local))
+        return forbidden(r,"Local management only");
+    int64_t now=esp_timer_get_time();
+    session_t *s=&sessions[0];
+    for(unsigned i=0;i<SESSION_SLOTS;i++) {
+        if(sessions[i].expires<=now) { s=&sessions[i]; break; }
+        if(sessions[i].expires<s->expires) s=&sessions[i];
+    }
+    session_t candidate={0};
+    uint8_t random[32];
+    esp_fill_random(random,sizeof(random));
+    static const char hex[]="0123456789abcdef";
+    for(unsigned i=0;i<32;i++) {candidate.token[2*i]=hex[random[i]>>4]; candidate.token[2*i+1]=hex[random[i]&15];}
+    wipe_bytes(random,sizeof(random));
+    candidate.expires=now+SESSION_SECONDS*1000000LL; candidate.peer=peer; candidate.local=local;
+    char cookie[160];
+    snprintf(cookie,sizeof(cookie),"ads_session=%s; Path=/; HttpOnly; SameSite=Strict",candidate.token);
+    esp_err_t e=httpd_resp_set_hdr(r,"Set-Cookie",cookie);
+    if(e==ESP_OK) e=json(r,"{\"authenticated\":true}");
+    wipe_bytes(cookie,sizeof(cookie));
+    if(e==ESP_OK && device_security_ready()) {
+        *s=candidate;
+        invalid_attempts=0;
+        next_login=0;
+    }
+    wipe_bytes(&candidate,sizeof(candidate));
+    return e;
+}
+
+static void finish_login(void *arg)
+{
+    httpd_req_t *r=arg;
+    if(!pending_login.correct) {
+        (void)reject_login(r);
+    } else if(esp_timer_get_time()-pending_login.accepted_us>60000000LL) {
+        (void)login_unavailable(r);
+    } else {
+        (void)issue_session(r);
+    }
+    atomic_store(&reply_done,true);
+    xTaskNotifyGive(login_worker_task);
+}
+
+static void verify_login(void)
+{
+    httpd_req_t *r=pending_login.request;
+    pending_login.correct=account_operation(false,pending_login.password);
+    wipe_bytes(pending_login.password,sizeof(pending_login.password));
+    atomic_store(&reply_done,false);
+    bool posted=httpd_queue_work(r->handle,finish_login,r)==ESP_OK;
+    if(posted) {
+        /* HTTPD may run the callback immediately. Counting notifications retain
+         * that wakeup. Never free its request while a callback can reference it. */
+        do { ulTaskNotifyTake(pdTRUE,portMAX_DELAY); } while(!atomic_load(&reply_done));
+    } else {
+        (void)login_unavailable(r);
+    }
+    /* IDF's completion may wait for a control socket slot. Run it off HTTPD. */
+    esp_err_t e=httpd_req_async_handler_complete(r);
+    int64_t end=esp_timer_get_time();
+    ESP_LOGI("auth_timing","accepted_us=%lld request_end_us=%lld elapsed_us=%lld dispatched=%u released=%u stack_free_bytes=%u",
+             (long long)pending_login.accepted_us,(long long)end,(long long)(end-pending_login.accepted_us),
+             (unsigned)posted,(unsigned)(e==ESP_OK),(unsigned)uxTaskGetStackHighWaterMark(NULL));
+    wipe_bytes(&pending_login,sizeof(pending_login));
+    atomic_store(&login_state,posted?LOGIN_IDLE:LOGIN_DELIVERY_FAILED);
+}
+
+static void login_worker(void *unused)
+{
+    (void)unused;
+    for(;;) {
+        ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
+        if(atomic_load(&login_state)==LOGIN_ACTIVE) verify_login();
+    }
+}
+
+static esp_err_t login(httpd_req_t *r)
+{
     if(!public_route(r,false,true)) return ESP_OK;
     if(!device_security_configured()) return forbidden(r,"Initialize on AP first");
-    int64_t now=esp_timer_get_time();
-    if(now<next_login) {
+    if(login_busy()) return login_unavailable(r);
+    if(esp_timer_get_time()<next_login) {
         httpd_resp_set_status(r,"429 Too Many Requests");
         httpd_resp_set_hdr(r,"Retry-After","5");
         return httpd_resp_sendstr(r,"Login temporarily rate limited");
     }
     cJSON *root=read_json(r);
     const char *pass=root?field(root,"password"):NULL;
-    bool ok=device_security_check_password(pass);
-    cJSON_Delete(root);
-    if(!ok) { fail_login(); httpd_resp_set_status(r,"401 Unauthorized"); return httpd_resp_sendstr(r,"Incorrect password"); }
-    invalid_attempts=0; next_login=0;
-    uint32_t peer,local;
-    if(!endpoints(r,&peer,&local)) return forbidden(r,"Local management only");
-    session_t *s=&sessions[0];
-    for(unsigned i=0;i<SESSION_SLOTS;i++) {
-        if(sessions[i].expires<=now) { s=&sessions[i]; break; }
-        if(sessions[i].expires<s->expires) s=&sessions[i];
+    if(!device_security_valid_password(pass)) {
+        wipe_json(root);
+        return reject_login(r);
     }
-    uint8_t random[32];
-    esp_fill_random(random,sizeof(random));
-    static const char hex[]="0123456789abcdef";
-    for(unsigned i=0;i<32;i++) {s->token[2*i]=hex[random[i]>>4]; s->token[2*i+1]=hex[random[i]&15];}
-    s->token[64]=0; memset(random,0,sizeof(random));
-    s->expires=esp_timer_get_time()+SESSION_SECONDS*1000000LL; s->peer=peer; s->local=local;
-    char cookie[160];
-    snprintf(cookie,sizeof(cookie),"ads_session=%s; Path=/; HttpOnly; SameSite=Strict",s->token);
-    httpd_resp_set_hdr(r,"Set-Cookie",cookie);
-    return json(r,"{\"authenticated\":true}");
+    /* Lazy creation avoids allocating a stack on receivers without logins. */
+    if(!login_worker_task &&
+       xTaskCreatePinnedToCore(login_worker,"login_kdf",8192,NULL,1,&login_worker_task,1)!=pdPASS) {
+        login_worker_task=NULL;
+        wipe_json(root);
+        return login_unavailable(r);
+    }
+    httpd_req_t *copy=NULL;
+    if(httpd_req_async_handler_begin(r,&copy)!=ESP_OK) {
+        wipe_json(root);
+        return login_unavailable(r);
+    }
+    pending_login.request=copy;
+    memcpy(pending_login.password,pass,strlen(pass)+1);
+    wipe_json(root);
+    pending_login.accepted_us=esp_timer_get_time();
+    atomic_store(&login_state,LOGIN_ACTIVE);
+    xTaskNotifyGive(login_worker_task);
+    return ESP_OK;
 }
 static esp_err_t logout(httpd_req_t *r) {
     if(!web_auth_require(r)) return ESP_OK;
@@ -283,16 +434,17 @@ static esp_err_t logout(httpd_req_t *r) {
 }
 static esp_err_t change(httpd_req_t *r) {
     if(!web_auth_require(r)) return ESP_OK;
+    if(login_busy()) return login_unavailable(r);
     if(esp_timer_get_time()<next_login) {httpd_resp_set_status(r,"429 Too Many Requests");return httpd_resp_sendstr(r,"Try again later");}
     cJSON *root=read_json(r);
     const char *old=root?field(root,"current"):NULL,*pass=root?field(root,"password"):NULL,*confirm=root?field(root,"confirm"):NULL;
-    bool correct=device_security_check_password(old);
+    bool correct=account_operation(false,old);
     bool valid=device_security_valid_password(pass)&&confirm&&!strcmp(pass,confirm);
-    esp_err_t e=correct&&valid?device_security_set_password(pass):ESP_ERR_INVALID_ARG;
-    cJSON_Delete(root);
+    bool saved=correct && valid && account_operation(true,pass);
+    wipe_json(root);
     if(!correct) {fail_login();return forbidden(r,"Incorrect current password");}
     if(!valid) return bad(r,"Passwords must match: 12-63 printable ASCII characters");
-    if(e!=ESP_OK) return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Could not save password");
+    if(!saved) return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Could not save password");
     invalid_attempts=0; next_login=0;
     memset(sessions,0,sizeof(sessions));
     httpd_resp_set_hdr(r,"Set-Cookie","ads_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
@@ -302,9 +454,9 @@ esp_err_t web_auth_register(httpd_handle_t server) {
     const httpd_uri_t routes[]={
         {.uri="/api/auth/state",.method=HTTP_GET,.handler=state},
         {.uri="/api/auth/setup",.method=HTTP_POST,.handler=setup},
-        {.uri="/api/auth/login",.method=HTTP_POST,.handler=login},
         {.uri="/api/auth/logout",.method=HTTP_POST,.handler=logout},
-        {.uri="/api/auth/password",.method=HTTP_POST,.handler=change}
+        {.uri="/api/auth/password",.method=HTTP_POST,.handler=change},
+        {.uri="/api/auth/login",.method=HTTP_POST,.handler=login},
     };
     for(unsigned i=0;i<sizeof(routes)/sizeof(routes[0]);i++) {
         esp_err_t e=httpd_register_uri_handler(server,&routes[i]);

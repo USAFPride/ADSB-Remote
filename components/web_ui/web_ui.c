@@ -1,7 +1,5 @@
-/* ADSBin v1 embedded status web server.
- * Deliberately READ-ONLY: credentials and private keys cannot be submitted over
- * plaintext HTTP. All reads run on networking tasks, away from the USB/DSP path.
- */
+/* Public map reads and authenticated local management over trusted HTTP. */
+#include "adsbin_logging.h"
 #include "web_ui.h"
 #include "web_auth.h"
 #include "device_security.h"
@@ -16,6 +14,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "cJSON.h"
+#include "web_request.h"
 #include <string.h>
 #include "usb_rtlsdr.h"
 #include "demod1090.h"
@@ -70,6 +69,31 @@ static void diag_record(bool wifi, uint32_t wifi_disconnects,
     if (s_diag_count<DIAG_SAMPLES) s_diag_count++;
 }
 
+static esp_err_t logging_post(httpd_req_t *req)
+{
+    if (!web_auth_require(req)) return ESP_OK;
+    /* Accept only the three literal JSON strings sent by the dashboard.
+     * No escaping, additional fields, embedded NULs or trailing data. */
+    char body[11];
+    const size_t len = req->content_len;
+    if (len < 2 || len >= sizeof(body))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Invalid mode length");
+    for (size_t used = 0; used < len;) {
+        int n = httpd_req_recv(req, body + used, len - used);
+        if (n <= 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Incomplete mode");
+        used += (size_t)n;
+    }
+    if (body[0] != '"' || body[len-1] != '"' || memchr(body, 0, len))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Expected a JSON string");
+    body[len-1] = 0;
+    if (!adsbin_log_select(body + 1))
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Unknown mode");
+    ESP_LOGI(TAG, "Diagnostics mode: %s", adsbin_log_name());
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, "{\"applied\":true}");
+}
+
 static esp_err_t diagnostics_get(httpd_req_t *req)
 {
     if (!web_auth_require(req)) return ESP_OK;
@@ -78,6 +102,7 @@ static esp_err_t diagnostics_get(httpd_req_t *req)
     if (!root) return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory");
     char hash[65];
     for (unsigned j=0;j<32;j++) snprintf(hash+2*j,3,"%02x",(unsigned)app->app_elf_sha256[j]);
+    cJSON_AddStringToObject(root,"logging_mode",adsbin_log_name());
     cJSON_AddStringToObject(root,"firmware_version",app->version);
     cJSON_AddStringToObject(root,"project",app->project_name);
     cJSON_AddStringToObject(root,"idf_version",app->idf_ver);
@@ -138,8 +163,7 @@ static esp_err_t reboot_post(httpd_req_t *req)
         if(n<=0)return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Incomplete request");
         got+=(size_t)n;
     }
-    const char *end=NULL;
-    cJSON *obj=cJSON_ParseWithLengthOpts(body,got+1,&end,1);
+    cJSON *obj=web_flat_body(body,got) ? cJSON_ParseWithOpts(body,NULL,true) : NULL;
     bool confirmed=cJSON_IsObject(obj) && cJSON_GetArraySize(obj)==1 &&
         cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(obj,"confirm"));
     cJSON_Delete(obj);
@@ -204,17 +228,24 @@ esp_err_t web_ui_status_get(httpd_req_t *req)
     remote_wireguard_status_t vpn = {0};
     remote_wireguard_get_status(&vpn);
     diag_record(station.connected, station.disconnects, &vpn, &beast, receiver.streaming);
-    char out[2200];
+    char out[2600];
     int n = snprintf(out, sizeof(out),
        "{\"uptime_s\":%llu,\"aircraft\":%u,\"sample_sps\":%lu,"
        "\"uptime_ms\":%llu,\"accepted_messages\":%s,\"peak_range_nm\":%s,"
+       "\"mode_s_only\":%u,\"extended_squitter_aircraft\":%u,\"unknown_icao\":%llu,"
        "\"usb_present\":%s,\"streaming\":%s,"
        "\"configured_freq_hz\":%lu,\"pll_lo_hz\":%lu,\"pll_locked\":%s,"
-       "\"mlat_timestamps_enabled\":%s,\"mlat_supported\":%s,\"mlat_configured\":%s,\"beast_configured\":%s,"
+       "\"mlat_sync\":\"%s\",\"mlat_timestamps_enabled\":%s,\"mlat_supported\":%s,\"mlat_configured\":%s,\"beast_configured\":%s,"
        "\"usb_drops\":%llu,\"dsp_drops\":%llu,"
        "\"usb_stalls\":%lu,\"usb_resets\":%lu,"
        "\"usb_bytes\":%llu,\"usb_urbs\":%llu,"
        "\"preambles\":%llu,\"frames\":%llu,"
+       "\"candidates_incomplete\":%llu,"
+       "\"candidates_unsupported_df\":%llu,"
+       "\"candidates_crc_failed\":%llu,"
+       "\"frames_validated\":%llu,"
+       "\"adsb_validated\":%llu,"
+       "\"frame_queue_drops\":%llu,"
        "\"temperature_c\":%s,\"access_point\":%s,\"station_connected\":%s,"
        "\"station_connecting\":%s,\"station_ip\":\"%s\",\"station_rssi\":%d,"
        "\"wifi_attempts\":%lu,\"wifi_disconnects\":%lu,\"wifi_last_reason\":%lu,"
@@ -231,12 +262,14 @@ esp_err_t web_ui_status_get(httpd_req_t *req)
        (unsigned long)usb.measured_sps,
        (unsigned long long)(esp_timer_get_time() / 1000),
        messages_json, range_json,
+       (unsigned)traffic.mode_s_only_count,(unsigned)traffic.extended_squitter_count,
+       (unsigned long long)demod.candidates_unknown_icao,
        present ? "true" : "false",
        receiver.streaming ? "true" : "false",
        (unsigned long)receiver.configured_freq_hz,
        (unsigned long)receiver.pll_lo_hz,
        receiver.pll_lock_known ? (receiver.pll_locked ? "true" : "false") : "null",
-       mlat_timestamps_enabled, mlat_supported,
+       remote_beast_mlat_sync(), mlat_timestamps_enabled, mlat_supported,
        remote_beast_mlat_configured() ? "true" : "false",
        remote_beast_destination_configured() ? "true" : "false",
        (unsigned long long)usb.overflow_drops,
@@ -247,6 +280,12 @@ esp_err_t web_ui_status_get(httpd_req_t *req)
        (unsigned long long)usb.urb_completions,
        (unsigned long long)demod.preambles_detected,
        (unsigned long long)demod.frames_emitted,
+       (unsigned long long)demod.candidates_incomplete,
+       (unsigned long long)demod.candidates_unsupported_df,
+       (unsigned long long)demod.candidates_crc_failed,
+       (unsigned long long)demod.frames_validated,
+       (unsigned long long)(demod.validated_df[17] + demod.validated_df[18]),
+       (unsigned long long)demod.queue_overflows,
        temp_json,
        wifi_link_is_up() ? "true" : "false",
        station.connected ? "true" : "false",
@@ -283,6 +322,9 @@ typedef struct {
     bool has_callsign;
     char callsign[ADSB_CALLSIGN_LEN];
     bool position_valid;
+    bool has_extended_squitter;
+    bool has_squawk;
+    uint16_t squawk;
     double lat_deg, lon_deg;
     bool has_altitude, altitude_is_geometric;
     int32_t altitude_ft;
@@ -311,6 +353,9 @@ static bool collect_aircraft(const traffic_target_t *target, void *ctx)
     memcpy(item->callsign,target->callsign,sizeof(item->callsign));
     item->callsign[sizeof(item->callsign)-1]='\0';
     item->position_valid=target->position_valid;
+    item->has_extended_squitter=target->has_extended_squitter;
+    item->has_squawk=target->has_squawk;
+    item->squawk=target->squawk;
     item->lat_deg=target->lat_deg;
     item->lon_deg=target->lon_deg;
     item->has_altitude=target->has_altitude;
@@ -364,6 +409,8 @@ static esp_err_t aircraft_get(httpd_req_t *req)
             }
         }
         cJSON_AddStringToObject(entry,"callsign",ident);
+        cJSON_AddBoolToObject(entry,"extended_squitter",item->has_extended_squitter);
+        if(item->has_squawk){char sq[5];snprintf(sq,sizeof(sq),"%04X",(unsigned)item->squawk);cJSON_AddStringToObject(entry,"squawk",sq);}
         if(item->position_valid) {
             cJSON_AddNumberToObject(entry,"latitude",item->lat_deg);
             cJSON_AddNumberToObject(entry,"longitude",item->lon_deg);
@@ -453,6 +500,37 @@ static esp_err_t map_receiver_get(httpd_req_t *req)
     return result;
 }
 
+/* Public map health is deliberately allowlisted; never return private status JSON. */
+static esp_err_t map_status_get(httpd_req_t *req)
+{
+    if(!web_auth_public_read(req))return ESP_OK;
+    usb_rtlsdr_status_t receiver={0};
+    bool present=usb_rtlsdr_get_status(&receiver)==ESP_OK && receiver.device_present;
+    wifi_station_snapshot_t station={0};
+    wifi_station_get_snapshot(&station);
+    remote_wireguard_status_t vpn={0};
+    remote_wireguard_get_status(&vpn);
+    remote_beast_stats_t beast={0};
+    remote_beast_get_stats(&beast);
+    char out[512];
+    int n=snprintf(out,sizeof(out),
+        "{\"uptime_s\":%llu,\"usb_present\":%s,\"streaming\":%s,\"pll_locked\":%s,"
+        "\"station_connected\":%s,\"station_connecting\":%s,\"wg_supported\":%s,\"wg_enabled\":%s,\"wg_connected\":%s,"
+        "\"beast_enabled\":%s,\"beast_connected\":%s,\"mlat_timestamps_enabled\":%s,\"mlat_sync\":\"%s\"}",
+        (unsigned long long)(esp_timer_get_time()/1000000ULL),
+        present?"true":"false",receiver.streaming?"true":"false",
+        receiver.pll_lock_known?(receiver.pll_locked?"true":"false"):"null",
+        station.connected?"true":"false",station.connecting?"true":"false",
+        vpn.supported?"true":"false",vpn.enabled?"true":"false",vpn.connected?"true":"false",
+        beast.enabled?"true":"false",beast.connected?"true":"false",
+        remote_beast_mlat_enabled()?"true":"false",remote_beast_mlat_sync());
+    if(n<0 || (size_t)n>=sizeof(out))return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Snapshot overflow");
+    httpd_resp_set_type(req,"application/json; charset=utf-8");
+    httpd_resp_set_hdr(req,"Cache-Control","no-store");
+    httpd_resp_set_hdr(req,"X-Content-Type-Options","nosniff");
+    return httpd_resp_send(req,out,n);
+}
+
 static esp_err_t antenna_get(httpd_req_t *req)
 {
     if(!web_auth_require(req))return ESP_OK;
@@ -471,7 +549,7 @@ static esp_err_t antenna_get(httpd_req_t *req)
     if(has_alt)cJSON_AddNumberToObject(root,"elevation_m",alt);
     cJSON_AddBoolToObject(root,"mlat_enabled",remote_beast_mlat_enabled());
     cJSON_AddBoolToObject(root,"mlat_supported",remote_beast_mlat_supported());
-    cJSON_AddStringToObject(root,"mlat_status",remote_beast_mlat_enabled() ? "Enabled; remote synchronization unknown" : "Disabled");
+    cJSON_AddStringToObject(root,"mlat_status",remote_beast_mlat_sync());
     char *json=cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     if(!json)return httpd_resp_send_err(req,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory");
@@ -493,7 +571,7 @@ static esp_err_t antenna_post(httpd_req_t *req)
         if(n<=0)return httpd_resp_send_err(req,HTTPD_400_BAD_REQUEST,"Incomplete request");
         got+=n;
     }
-    cJSON *obj=cJSON_Parse(body);
+    cJSON *obj=web_flat_body(body,got) ? cJSON_ParseWithOpts(body,NULL,true) : NULL;
     memset(body,0,sizeof(body));
     if(!obj || !cJSON_IsObject(obj)){
         cJSON_Delete(obj);
@@ -552,7 +630,7 @@ static esp_err_t mlat_post(httpd_req_t *req)
         if (n <= 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Incomplete request");
         got += (size_t)n;
     }
-    cJSON *obj = cJSON_ParseWithOpts(body, NULL, true);
+    cJSON *obj = web_flat_body(body,got) ? cJSON_ParseWithOpts(body,NULL,true) : NULL;
     const cJSON *enabled = cJSON_GetObjectItemCaseSensitive(obj, "enabled");
     if (!cJSON_IsObject(obj) || !cJSON_IsBool(enabled) || cJSON_GetArraySize(obj) != 1) {
         cJSON_Delete(obj);
@@ -582,7 +660,7 @@ esp_err_t web_ui_start(size_t (*aircraft_count)(void), traffic_handle_t traffic)
     config.stack_size = 12288;
     /* traffic_iterate/traffic_set_receiver_ref are Core-1-only by contract. */
     config.core_id = 1;
-    config.max_uri_handlers = 28;
+    config.max_uri_handlers = 30;
     config.recv_wait_timeout = 5;
     config.send_wait_timeout = 5;
     config.lru_purge_enable = true;
@@ -599,18 +677,22 @@ esp_err_t web_ui_start(size_t (*aircraft_count)(void), traffic_handle_t traffic)
     const httpd_uri_t api = {.uri="/api/status", .method=HTTP_GET, .handler=web_ui_status_get};
     const httpd_uri_t aircraft = {.uri="/api/aircraft", .method=HTTP_GET, .handler=aircraft_get};
     const httpd_uri_t map_receiver = {.uri="/api/map/receiver", .method=HTTP_GET, .handler=map_receiver_get};
+    const httpd_uri_t map_status = {.uri="/api/map/status", .method=HTTP_GET, .handler=map_status_get};
     const httpd_uri_t antenna_read = {.uri="/api/antenna", .method=HTTP_GET, .handler=antenna_get};
     const httpd_uri_t antenna_write = {.uri="/api/antenna", .method=HTTP_POST, .handler=antenna_post};
     const httpd_uri_t mlat_write = {.uri="/api/mlat", .method=HTTP_POST, .handler=mlat_post};
+    const httpd_uri_t logging = {.uri="/api/system/logging", .method=HTTP_POST, .handler=logging_post};
     const httpd_uri_t diagnostics = {.uri="/api/system/diagnostics", .method=HTTP_GET, .handler=diagnostics_get};
     const httpd_uri_t reboot = {.uri="/api/system/reboot", .method=HTTP_POST, .handler=reboot_post};
     err = httpd_register_uri_handler(s_server, &root);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &api);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &aircraft);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &map_receiver);
+    if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &map_status);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &antenna_read);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &antenna_write);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &mlat_write);
+    if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &logging);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &diagnostics);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &reboot);
     if (err != ESP_OK) {
@@ -619,13 +701,15 @@ esp_err_t web_ui_start(size_t (*aircraft_count)(void), traffic_handle_t traffic)
         ESP_LOGE(TAG, "HTTP route setup failed: %s", esp_err_to_name(err));
         return err;
     }
-    err=web_auth_register(s_server);
-    if(err==ESP_OK)err=web_ota_register(s_server);
+    err=web_ota_register(s_server);
     if(err!=ESP_OK) { httpd_stop(s_server); s_server=NULL; return err; }
     ESP_LOGI(TAG, "Authenticated local receiver dashboard on HTTP port 80");
 #ifdef CONFIG_ADSBIN_WEB_HTTP_CONFIG
     esp_err_t secure_err=web_ui_http_config_register(s_server);
     if(secure_err!=ESP_OK) { httpd_stop(s_server); s_server=NULL; return secure_err; }
 #endif
+    /* Register async login last so startup rollback cannot free its server. */
+    err=web_auth_register(s_server);
+    if(err!=ESP_OK) { httpd_stop(s_server); s_server=NULL; return err; }
     return ESP_OK;
 }

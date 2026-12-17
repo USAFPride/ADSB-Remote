@@ -45,15 +45,33 @@ static bool equal(const uint8_t *a, const uint8_t *b, size_t n) {
     for(size_t i=0;i<n;i++) diff |= a[i]^b[i];
     return diff == 0;
 }
-static bool hash_password(const char *pass, const uint8_t salt[16], uint8_t hash[32]) {
+static bool derive_pbkdf2(const char *pass, const uint8_t salt[16], uint32_t rounds, uint8_t hash[32]) {
     psa_key_derivation_operation_t op = PSA_KEY_DERIVATION_OPERATION_INIT;
     psa_status_t r = psa_key_derivation_setup(&op, PSA_ALG_PBKDF2_HMAC(PSA_ALG_SHA_256));
-    if(r==PSA_SUCCESS) r=psa_key_derivation_input_integer(&op, PSA_KEY_DERIVATION_INPUT_COST, PBKDF_ROUNDS);
+    if(r==PSA_SUCCESS) r=psa_key_derivation_input_integer(&op, PSA_KEY_DERIVATION_INPUT_COST, rounds);
     if(r==PSA_SUCCESS) r=psa_key_derivation_input_bytes(&op, PSA_KEY_DERIVATION_INPUT_SALT,salt,16);
     if(r==PSA_SUCCESS) r=psa_key_derivation_input_bytes(&op, PSA_KEY_DERIVATION_INPUT_PASSWORD,(const uint8_t*)pass,strlen(pass));
     if(r==PSA_SUCCESS) r=psa_key_derivation_output_bytes(&op,hash,32);
-    (void)psa_key_derivation_abort(&op);
-    return r==PSA_SUCCESS;
+    psa_status_t cleanup=psa_key_derivation_abort(&op);
+    return r==PSA_SUCCESS && cleanup==PSA_SUCCESS;
+}
+static bool hash_password(const char *pass, const uint8_t salt[16], uint8_t hash[32]) {
+    return derive_pbkdf2(pass,salt,PBKDF_ROUNDS,hash);
+}
+static bool pbkdf2_self_test(void) {
+    /* Two rounds exercise both U1 and the U1 XOR U2 accumulation.
+     * Public boot vector independently checked with hashlib.pbkdf2_hmac. */
+    static const uint8_t salt[16]={0};
+    static const uint8_t expected[32]={
+        0x3a,0xc7,0xae,0x6a,0x6f,0xee,0x67,0x44,
+        0x07,0xfb,0x01,0x07,0x9a,0x70,0xcc,0xac,
+        0xcc,0xe7,0xcc,0x91,0xaf,0x25,0x09,0xe5,
+        0x23,0x67,0x18,0xac,0x0b,0x4c,0xcd,0x5a
+    };
+    uint8_t hash[32]={0};
+    bool ok=derive_pbkdf2("self-test",salt,2u,hash) && equal(hash,expected,sizeof(expected));
+    wipe(hash,sizeof(hash));
+    return ok;
 }
 static esp_err_t crypt(bool encrypt,const char *name,const uint8_t nonce[12],
                        const uint8_t *in,size_t in_len,uint8_t *out,size_t cap,size_t *len) {
@@ -98,11 +116,11 @@ esp_err_t device_security_init(void) {
         if(e==ESP_OK) e=nvs_commit(n);
     } else if(e==ESP_OK && len!=sizeof(vault_key)) e=ESP_ERR_INVALID_SIZE;
     nvs_close(n);
-    if(e!=ESP_OK) return e;
+    if(e!=ESP_OK) { wipe(vault_key,sizeof(vault_key)); return e; }
     account_t a={0};
     e=account_read(&a);
     wipe(&a,sizeof(a));
-    if(e!=ESP_OK && e!=ESP_ERR_NVS_NOT_FOUND) return e;
+    if(e!=ESP_OK && e!=ESP_ERR_NVS_NOT_FOUND) { wipe(vault_key,sizeof(vault_key)); return e; }
     configured=e==ESP_OK;
     /* Explicitly discard legacy plaintext bench settings on first upgrade.
      * NVS logical deletion is not a physical erase; use test credentials. */
@@ -110,18 +128,22 @@ esp_err_t device_security_init(void) {
         e=nvs_erase_all(n);
         if(e==ESP_OK) e=nvs_commit(n);
         nvs_close(n);
-        if(e!=ESP_OK) return e;
+        if(e!=ESP_OK) { wipe(vault_key,sizeof(vault_key)); return e; }
     }
     /* Verify the configured crypto backend on boot, not after claiming device. */
-    uint8_t test_salt[16]={0}, hash[32], nonce[12]={0}, enc[32], dec[16];
+    uint8_t nonce[12]={0}, enc[32], dec[16];
     size_t enc_len=0,dec_len=0;
     esp_fill_random(nonce,sizeof(nonce));
-    bool good=hash_password("self-test",test_salt,hash) &&
+    int64_t start_us=esp_timer_get_time();
+    bool hash_ok=pbkdf2_self_test();
+    int64_t hash_done_us=esp_timer_get_time();
+    bool good=hash_ok &&
         crypt(true,"selftest",nonce,(const uint8_t*)"test",4,enc,sizeof(enc),&enc_len)==ESP_OK &&
         crypt(false,"selftest",nonce,enc,enc_len,dec,sizeof(dec),&dec_len)==ESP_OK &&
         dec_len==4 && memcmp(dec,"test",4)==0;
-    wipe(hash,sizeof(hash)); wipe(dec,sizeof(dec)); wipe(enc,sizeof(enc));
-    if(!good) { ESP_LOGE(TAG,"Crypto backend unavailable; provisioning disabled"); return ESP_FAIL; }
+    ESP_LOGI(TAG,"Crypto self-test timing: password_kdf_ms=%lld aead_ms=%lld",(long long)((hash_done_us-start_us)/1000),(long long)((esp_timer_get_time()-hash_done_us)/1000));
+    wipe(dec,sizeof(dec)); wipe(enc,sizeof(enc));
+    if(!good) { wipe(vault_key,sizeof(vault_key)); ESP_LOGE(TAG,"Crypto backend unavailable; provisioning disabled"); return ESP_FAIL; }
     ready=true;
     return ESP_OK;
 }
@@ -140,8 +162,14 @@ esp_err_t device_security_set_password(const char *pass) {
     account_t a={0};
     esp_fill_random(a.salt,sizeof(a.salt));
     esp_err_t e=ESP_FAIL;
+    /* Keep the production KDF outside the vault lock. Feedback token reads
+     * need only short storage transactions and must not inherit its duration. */
+    if(!hash_password(pass,a.salt,a.hash)) {
+        wipe(&a,sizeof(a));
+        return ESP_FAIL;
+    }
     xSemaphoreTake(lock,portMAX_DELAY);
-    if(hash_password(pass,a.salt,a.hash)) {
+    if(device_security_ready()) {
         nvs_handle_t n;
         e=nvs_open(VAULT_NS,NVS_READWRITE,&n);
         if(e==ESP_OK) {
@@ -157,15 +185,54 @@ esp_err_t device_security_set_password(const char *pass) {
 }
 bool device_security_check_password(const char *pass) {
     if(!device_security_ready() || !configured || !device_security_valid_password(pass)) return false;
-    account_t a={0}; uint8_t digest[32]={0};
+    account_t a={0}, current={0};
+    uint8_t digest[32]={0};
     xSemaphoreTake(lock,portMAX_DELAY);
-    bool correct=account_read(&a)==ESP_OK && hash_password(pass,a.salt,digest) && equal(digest,a.hash,sizeof(digest));
+    bool loaded=device_security_ready() && account_read(&a)==ESP_OK;
     xSemaphoreGive(lock);
-    wipe(&a,sizeof(a)); wipe(digest,sizeof(digest));
+    bool correct=loaded && hash_password(pass,a.salt,digest) && equal(digest,a.hash,sizeof(digest));
+    if(correct) {
+        /* A reset or credential replacement during derivation invalidates the snapshot. */
+        xSemaphoreTake(lock,portMAX_DELAY);
+        correct=device_security_ready() && account_read(&current)==ESP_OK &&
+            equal(a.salt,current.salt,sizeof(a.salt)) && equal(a.hash,current.hash,sizeof(a.hash));
+        xSemaphoreGive(lock);
+    }
+    wipe(&current,sizeof(current)); wipe(&a,sizeof(a)); wipe(digest,sizeof(digest));
     return correct;
 }
+/* A separate random per-device setup credential; never emit automatically.
+ * Available before account claim. Physical UART is a trusted interface. */
+esp_err_t device_security_setup_ap_code(char *out,size_t size) {
+    if(!out || size<33u)return ESP_ERR_INVALID_ARG;
+    memset(out,0,size);
+    if(!device_security_ready())return ESP_ERR_INVALID_STATE;
+    uint8_t random[16]={0};
+    xSemaphoreTake(lock,portMAX_DELAY);
+    nvs_handle_t n;
+    esp_err_t e=nvs_open(VAULT_NS,NVS_READWRITE,&n);
+    if(e==ESP_OK){
+        size_t len=sizeof(random);
+        e=nvs_get_blob(n,"ap_seed",random,&len);
+        if(e==ESP_ERR_NVS_NOT_FOUND){
+            esp_fill_random(random,sizeof(random));
+            e=nvs_set_blob(n,"ap_seed",random,sizeof(random));
+            if(e==ESP_OK)e=nvs_commit(n);
+        }else if(e==ESP_OK && len!=sizeof(random))e=ESP_ERR_INVALID_SIZE;
+        nvs_close(n);
+    }
+    if(e==ESP_OK){
+        static const char hex[]="0123456789abcdef";
+        for(unsigned i=0;i<sizeof(random);++i){
+            out[2u*i]=hex[random[i]>>4];out[2u*i+1u]=hex[random[i]&15u];
+        }
+    }
+    wipe(random,sizeof(random));
+    xSemaphoreGive(lock);
+    return e;
+}
 static bool secret_name(const char *name) {
-    return name && (!strcmp(name,"wifi_pass") || !strcmp(name,"wg_private") || !strcmp(name,"wg_psk"));
+    return name && (!strcmp(name,"wifi_pass") || !strcmp(name,"wg_private") || !strcmp(name,"wg_psk") || !strcmp(name,"mlat_fb_token"));
 }
 esp_err_t device_security_get_secret(const char *name,char *out,size_t size) {
     if(!out || !size || !name) return ESP_ERR_INVALID_ARG;
@@ -188,8 +255,8 @@ esp_err_t device_security_get_secret(const char *name,char *out,size_t size) {
         wipe(blob,sizeof(blob));
     } else e=ESP_ERR_INVALID_ARG;
     if(e==ESP_OK) {
-        if(!len || len>sizeof(clear) || clear[len-1]!=0 || strlen((char*)clear)+1>size) e=ESP_ERR_INVALID_SIZE;
-        else memcpy(out,clear,strlen((char*)clear)+1);
+        if(!len || len>sizeof(clear) || clear[len-1]!=0 || len>size || memchr(clear,0,len-1)) e=ESP_ERR_INVALID_SIZE;
+        else memcpy(out,clear,len);
     }
     wipe(clear,sizeof(clear));
     xSemaphoreGive(lock);

@@ -189,8 +189,7 @@ esp_err_t receiver_ref_set_manual(double lat_deg, double lon_deg, bool persist)
 {
     // Reject anything that isn't a sane WGS-84 pair before touching state.
     if (!receiver_ref_coords_valid(lat_deg, lon_deg)) {
-        ESP_LOGW(TAG, "set_manual rejected out-of-range coords: %.6f, %.6f",
-                 lat_deg, lon_deg);
+        ESP_LOGW(TAG, "set_manual rejected out-of-range coordinates");
         return ESP_ERR_INVALID_ARG;
     }
 

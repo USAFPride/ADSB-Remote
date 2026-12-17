@@ -24,7 +24,6 @@ idf_component_register(
         web_ui          # web dashboard and configuration
         status          # LEDs + temperature watchdog (Core 1)
         # ── ESP-IDF components main itself touches ───────────────────────────
-        esp_driver_gpio                # status LED pin (board-default convention)
         esp_timer                      # backs adsbin_now_us()
         esp_ringbuf                    # RingbufHandle_t in the pipeline struct
         freertos                       # tasks + queues (the glue layer)

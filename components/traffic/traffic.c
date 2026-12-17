@@ -31,6 +31,7 @@
  */
 
 #include "traffic.h"
+#include "position_policy.h"
 
 #include <string.h>
 #include <math.h>
@@ -339,6 +340,8 @@ static void traffic_merge_msg(traffic_mgr_s *m, traffic_target_t *t,
 
     // ── Identity / liveness: always advance, regardless of frame contents. ──
     t->last_seen_us = msg->rx_time_us;
+    if(msg->downlink_format==17u||msg->downlink_format==18u)
+        t->has_extended_squitter=true;
     if (t->msg_count < TRAFFIC_MSG_COUNT_MAX) {
         t->msg_count++;
     }
@@ -349,6 +352,7 @@ static void traffic_merge_msg(traffic_mgr_s *m, traffic_target_t *t,
         t->signal_level = msg->signal_level;
     }
 
+    if(msg->has_squawk){t->has_squawk=true;t->squawk=msg->squawk;}
     // ── Callsign (flight id). Copy as a whole, NUL-terminated, length-bounded.─
     if (msg->has_callsign) {
         memcpy(t->callsign, msg->callsign, ADSB_CALLSIGN_LEN);
@@ -401,10 +405,8 @@ static void traffic_merge_msg(traffic_mgr_s *m, traffic_target_t *t,
         t->has_vertical_rate = true;
     }
 
-    // Any merge can move the target or arrive after an receiver_ref change, so refresh
-    // relative geometry once at the end rather than inside the position branch
-    // (cheap, and keeps "has position + has receiver_ref ⇒ has relative" airtight).
-    traffic_update_relative(m, t);
+    // Reference changes recompute all occupied targets under the same mutex.
+    if (msg->has_position) traffic_update_relative(m, t);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -526,22 +528,28 @@ esp_err_t traffic_ingest(traffic_handle_t handle, const adsb_msg_t *msg,
     // Count the ingest attempt regardless of outcome.
     handle->stats.total_ingested++;
 
-    // ── SANITY filter: reject impossible positions. Only meaningful when the
-    //    message actually carries a position; a position-less frame (e.g. a
-    //    pure callsign or velocity report) is always allowed through.         ─
-    if (handle->cfg.enable_sanity_filter && msg->has_position &&
-        !traffic_position_is_sane(msg->lat_deg, msg->lon_deg)) {
-        handle->stats.filtered_sanity++;
-        xSemaphoreGive(handle->lock);
-        if (out_result) { *out_result = TRAFFIC_INGEST_FILTERED_SANITY; }
-        return ESP_OK;
-    }
-
-    // ── Locate or create the target. ──
     traffic_ingest_result_t result;
-    bool                    produced_fix = false;
-
-    traffic_slot_t *slot = traffic_find_slot(handle, icao);
+    bool produced_fix=false;
+    traffic_slot_t *slot=traffic_find_slot(handle,icao);
+    adsb_msg_t filtered;
+    bool position_rejected=false;
+    if(msg->has_position){
+        if(!traffic_position_is_sane(msg->lat_deg,msg->lon_deg)){
+            ++handle->stats.filtered_sanity;position_rejected=true;
+        }else if(handle->receiver_ref.valid &&
+            !adsbin_position_in_range(msg->lat_deg,msg->lon_deg,
+                handle->receiver_ref.lat_deg,handle->receiver_ref.lon_deg,ADSBIN_MAX_POSITION_RANGE_NM)){
+            ++handle->stats.filtered_range;position_rejected=true;
+        }else if(slot && slot->target.position_valid &&
+            !adsbin_position_motion_valid(msg->lat_deg,msg->lon_deg,msg->rx_time_us,
+                slot->target.lat_deg,slot->target.lon_deg,slot->target.position_us)){
+            ++handle->stats.filtered_motion;position_rejected=true;
+        }
+        if(position_rejected){
+            /* Preserve identity, altitude, signal and liveness; never refresh a rejected fix. */
+            filtered=*msg;filtered.has_position=false;msg=&filtered;
+        }
+    }
 
     if (slot != NULL) {
         // Existing target → straight merge.
@@ -603,7 +611,8 @@ esp_err_t traffic_ingest(traffic_handle_t handle, const adsb_msg_t *msg,
     }
 
     /* Track observed range independently of web page visits. No extra RF I/O. */
-    if (slot->target.has_relative && isfinite(slot->target.range_nm) &&
+    if (msg->has_position && slot->target.has_relative && isfinite(slot->target.range_nm) &&
+        slot->target.range_nm <= ADSBIN_MAX_POSITION_RANGE_NM &&
         slot->target.range_nm >= 0.0f &&
         (!handle->stats.peak_range_valid || slot->target.range_nm > handle->stats.peak_range_nm)) {
         handle->stats.peak_range_nm = slot->target.range_nm;
@@ -615,7 +624,7 @@ esp_err_t traffic_ingest(traffic_handle_t handle, const adsb_msg_t *msg,
 
     xSemaphoreGive(handle->lock);
 
-    if (out_result) { *out_result = result; }
+    if (out_result) { *out_result = position_rejected ? TRAFFIC_INGEST_FILTERED_SANITY : result; }
     return ESP_OK;
 }
 
@@ -627,10 +636,16 @@ esp_err_t traffic_set_receiver_ref(traffic_handle_t handle, const receiver_ref_t
 
     xSemaphoreTake(handle->lock, portMAX_DELAY);
 
+    bool next_valid=ref && ref->valid && isfinite(ref->lat_deg) && isfinite(ref->lon_deg) &&
+        ref->lat_deg>=-90.0 && ref->lat_deg<=90.0 && ref->lon_deg>=-180.0 && ref->lon_deg<=180.0;
+    bool changed=handle->receiver_ref.valid!=next_valid ||
+        (next_valid && (handle->receiver_ref.lat_deg!=ref->lat_deg ||
+                        handle->receiver_ref.lon_deg!=ref->lon_deg));
+    if(changed){handle->stats.peak_range_valid=false;handle->stats.peak_range_nm=0.0f;}
     // A NULL or !valid reference disables receiver-relative geometry
     // (header: "NULL or !valid => disable"). We store an explicitly-invalid
     // reference in that case so downstream checks uniformly test .valid.
-    if (ref == NULL || !ref->valid) {
+    if (!next_valid) {
         memset(&handle->receiver_ref, 0, sizeof(handle->receiver_ref));
         handle->receiver_ref.valid  = false;
     } else {
@@ -642,7 +657,14 @@ esp_err_t traffic_set_receiver_ref(traffic_handle_t handle, const receiver_ref_t
     // on an explicit receiver_ref change (rare), not on the per-message hot path.
     for (uint16_t i = 0; i < handle->capacity; ++i) {
         if (handle->slots[i].occupied) {
-            traffic_update_relative(handle, &handle->slots[i].target);
+            traffic_target_t *target=&handle->slots[i].target;
+            if(next_valid && target->position_valid &&
+               !adsbin_position_in_range(target->lat_deg,target->lon_deg,ref->lat_deg,ref->lon_deg,
+                                         ADSBIN_MAX_POSITION_RANGE_NM)){
+                target->position_valid=false;
+                ++handle->stats.filtered_range;
+            }
+            traffic_update_relative(handle,target);
         }
     }
 
@@ -839,6 +861,13 @@ esp_err_t traffic_get_stats(traffic_handle_t handle, traffic_stats_t *out_stats)
 
     xSemaphoreTake(handle->lock, portMAX_DELAY);
     *out_stats = handle->stats;   // whole-struct copy keeps the counters coherent
+    out_stats->extended_squitter_count=0;
+    out_stats->mode_s_only_count=0;
+    for(unsigned k=0;k<handle->capacity;++k){
+        if(!handle->slots[k].occupied)continue;
+        if(handle->slots[k].target.has_extended_squitter)++out_stats->extended_squitter_count;
+        else ++out_stats->mode_s_only_count;
+    }
     xSemaphoreGive(handle->lock);
 
     return ESP_OK;

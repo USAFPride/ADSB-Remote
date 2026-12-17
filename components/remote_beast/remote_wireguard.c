@@ -127,7 +127,8 @@ int adsbin_ip4_input(struct pbuf *p, struct netif *inp)
     return 0;
 }
 static portMUX_TYPE s_route_lock = portMUX_INITIALIZER_UNLOCKED;
-static bool s_ready, s_leased;
+static bool s_ready;
+static unsigned s_leases;
 static remote_wireguard_status_t s_status = {.supported=true, .state="disabled",
 #ifdef CONFIG_ADSBIN_WG_REMOTE_WEB
     .remote_web_supported=true,
@@ -192,9 +193,9 @@ bool remote_wireguard_acquire_route(uint32_t destination, char name[16], char so
 {
     if (!name || !source || !wifi_station_is_connected()) return false;
     taskENTER_CRITICAL(&s_route_lock);
-    bool ok = s_ready && !s_leased && destination == s_destination_ip;
+    bool ok = s_ready && s_leases < 2u && destination == s_destination_ip;
     if (ok) {
-        s_leased = true;
+        ++s_leases;
         memcpy(name, s_interface, 16);
         memcpy(source, s_settings.local_ip, 16);
     }
@@ -204,7 +205,7 @@ bool remote_wireguard_acquire_route(uint32_t destination, char name[16], char so
 void remote_wireguard_release_route(void)
 {
     taskENTER_CRITICAL(&s_route_lock);
-    s_leased = false;
+    if(s_leases) --s_leases;
     taskEXIT_CRITICAL(&s_route_lock);
 }
 static void revoke_route(void)
@@ -212,12 +213,12 @@ static void revoke_route(void)
     taskENTER_CRITICAL(&s_route_lock);
     s_ready = false;
     taskEXIT_CRITICAL(&s_route_lock);
-    /* The sender owns the only lease and must abort-close its socket before
+    /* Each socket owner holds a lease and must abort-close its socket before
      * the netif can be removed/reused. A stuck sender blocks reconnection,
      * never allows a fallback to another interface. */
     for (;;) {
         taskENTER_CRITICAL(&s_route_lock);
-        bool leased = s_leased;
+        bool leased = s_leases != 0u;
         taskEXIT_CRITICAL(&s_route_lock);
         if (!leased) break;
         vTaskDelay(pdMS_TO_TICKS(100));
@@ -381,7 +382,7 @@ static void wg_monitor_task(void *arg)
         s_status.attempts++;
         taskEXIT_CRITICAL(&s_route_lock);
         status_state("connecting", ESP_OK);
-        ESP_LOGI(TAG, "WireGuard endpoint resolved to %s", s_resolved_endpoint);
+        ESP_LOGI(TAG, "WireGuard endpoint resolved");
         if (!initialized) {
             esp_err_t err = wg_call(WG_INIT);
             if (err != ESP_OK) {
