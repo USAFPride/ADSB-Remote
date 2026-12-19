@@ -155,6 +155,21 @@ The local ESP-IDF 6.0.3 inventory contains nine managed packages. The 13 install
 
 The resolver also brings in EPPP Link, ESP Serial Slave Link and Wi-Fi Remote over EPPP. They did not contribute application archive members in the reviewed maps. Keep their notices and upstream dependency declarations. `tools/validation/check_build.py` checks the GNU linker archive inventory in each profile. Archive extraction can include discarded sections and does not inventory ROM, the bootloader or every toolchain library. The distribution review above remains necessary.
 
+## Version 1.0 offline reference audit
+
+
+External only, no source or executable distributed. antirez/dump1090 master
+efe64db3c6ba1520291331628a33c1e208e851a6 has a BSD two-condition notice
+in dump1090.c and a BSD three-condition root LICENSE. Retain both for any
+future redistribution review. Its Makefile uses pkg-config, librtlsdr,
+pthread, libm and bundled anet. The temporary Windows replay retains the
+file notice, uses UCRT64 GCC, pthread, math and Windows process APIs and
+omits device and network I/O. No comparator implementation enters firmware.
+Adafruit was absent from the reference directory. No revision, implementation
+license, dependencies or native rate can be attributed to that missing copy.
+
+The profile archive checks repeated successfully with the existing managed set. No new firmware dependencies. Keep nested notices and distribution review open. No current vulnerability feeds were queried.
+
 ## How to add an entry
 1. Add the dependency's full license file under `licenses/<name>-LICENSE.txt`.
 2. Preserve all required upstream copyright/attribution notices in the source files.

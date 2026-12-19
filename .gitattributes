@@ -4,3 +4,6 @@
 # Preserve original license and attribution file bytes.
 /LICENSE.md -text -filter -ident
 /licenses/*.txt -text -filter -ident
+
+# Embedded verbatim by ESP-IDF. Keep the same bytes on Windows and Linux.
+/components/web_ui/index.html text eol=lf
