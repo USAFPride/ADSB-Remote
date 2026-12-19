@@ -2,6 +2,8 @@
 
 There is one production receiver on COM5. No device action is authorized by this document. Even opening a serial monitor can reset the board. Prior experiment commands and generic flash targets are excluded.
 
+For the preserved installation candidate use the [phased ISE runbook](RC2_WINDOW.md). Its offline checks bind the original RC2 bytes to the original rollback archive. The snippets below document the earlier build context. Never substitute fresh output for the approved hashes.
+
 ## RC2 scope and additional stop conditions
 
 Use only the verified 1.0-rc2-maintenance application in kat-local/hardening2 for a future approved comparison. RC1 and research images are excluded. The rollback target remains the verified running image. Preserve its configuration. Software gates and archive checks cannot identify the installed application.

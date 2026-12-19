@@ -3,7 +3,7 @@ build/
 sdkconfig
 sdkconfig.old
 managed_components/
-dependencies.lock
+!/dependencies.lock
 
 # ── Python bench harness (tools/bench) ──────────────────────────────────────
 __pycache__/
