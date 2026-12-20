@@ -1,5 +1,7 @@
 # Single receiver RC2 maintenance window
 
+**Historical procedure only. Do not reuse for v1.0.0.** The installed loader and application tail differed from the original validator assumptions. See the [historical correction](PRODUCTION_ACCEPTANCE.md#historical-rollback-correction). Preserve all stop conditions and obtain a new device-specific recovery plan before any future change.
+
 **No hardware action is authorized by this document.** In Windows PowerShell ISE use the ESP-IDF 6.0.3 environment and run only one selected block at a time with F8. Never run this file as a whole. Keep this ISE session open. Read-only means no persistent writes. Opening COM5, entering the ROM loader and reading flash interrupt reception and may reset the board. Keep transcripts disabled and all device evidence private.
 
 ## 1. Offline preparation

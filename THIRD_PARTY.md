@@ -123,7 +123,7 @@ is incorporated into a distributed firmware image.
 The original license texts collected from the installed
 components are stored in `licenses/`.
 
-### RC2 distribution notices
+### ADSB-Remote v1.0.0 and RC2 distribution notices
 
 Ship LICENSE.md, this ledger, the entire licenses directory and the release lock with the firmware. The [release inventory](licenses/release/INVENTORY.md) lists the installed license files, their byte digests and the archives in all six application and bootloader maps. RC2 builds use ESP-IDF v6.0.3 and the Espressif RISC-V GCC 15.2.0 toolchain esp-15.2.0_20251204. Preserve license terms independently of the project license.
 

@@ -1,4 +1,4 @@
-# RC2 firmware distribution inventory
+# ADSB-Remote v1.0.0 and RC2 firmware distribution inventory
 
 Use the entire licenses directory with THIRD_PARTY.md and LICENSE.md. IDF means ESP-IDF v6.0.3. The RISC-V toolchain is esp-15.2.0_20251204. Installed texts below retain upstream bytes. See also embedded-attributions.txt for source notices.
 

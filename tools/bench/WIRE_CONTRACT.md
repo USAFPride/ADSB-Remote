@@ -1,6 +1,6 @@
-# ADSBin serial diagnostic protocol
+# ADSB-Remote serial diagnostic protocol
 
-ADSBin is a standalone, receive-only 1090 MHz Mode S / ADS-B
+ADSB-Remote is a standalone, receive-only 1090 MHz Mode S / ADS-B
 receiver. Decoded RF frames are forwarded using the Beast TCP
 protocol. Serial communication is used for read-only diagnostics.
 

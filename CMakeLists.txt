@@ -15,6 +15,7 @@ cmake_minimum_required(VERSION 3.16)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 # The project name becomes the firmware base name (adsbin.elf / adsbin.bin).
+set(PROJECT_VER "1.0.0")
 project(adsbin)
 
 # The ESP-IDF v6 default source routing hook can fall back to a physical

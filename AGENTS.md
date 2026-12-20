@@ -1,10 +1,10 @@
-# ADSBin development instructions
+# ADSB-Remote development instructions
 
 Read [architecture](docs/ARCHITECTURE.md), [roadmap](docs/DEVELOPMENT_ROADMAP.md), [security policy](docs/SECURITY_POLICY.md), [performance baseline](docs/PERFORMANCE_BASELINE.md), [benchmark results](docs/BENCHMARK_RESULTS.md), [hardware validation](docs/HARDWARE_VALIDATION.md) and [third-party ledger](THIRD_PARTY.md) before changing firmware.
 
 ## Workflow
 - Check git status, current branch, PR state and exact baseline SHA. Preserve unrelated edits; never reset, force-push or merge without operator authorization.
-- Finish PR #31 acceptance before starting advanced demodulation. After merge, branch from the actual merged main SHA as feature/advanced-demodulation. Explore all seven priorities in one coordinated PR, with independently testable changes and a baseline control.
+- Advanced demodulation and direct write are closed. UAT, FIS-B and C6 upgrade work are abandoned. Follow the roadmap for v1.1.0 OpenVPN client work only after v1.0.0 publication.
 - Use the repository as source of truth. Reuse existing native replay and regression harnesses. Keep changes reviewable; record exact commands, results, failures, and untested assumptions.
 - ESP-IDF 6.0.3, ESP32-P4 revision >=3.01; validate LAN, VPN and maintenance profiles. Run the existing CI host and native regressions before proposing merge.
 - Prefer bounded processing, fixed-point arithmetic where beneficial, no allocations or blocking network operations in the RF hot path. Preserve sample continuity, queue behavior and Beast timestamp semantics. No silent false acceptance tradeoffs.

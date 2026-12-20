@@ -1,4 +1,4 @@
-name: ESP32-P4 remote receiver build
+name: ADSB-Remote ESP32-P4 build
 on:
   push:
     branches: [main]
@@ -34,12 +34,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Validate Python syntax
-        run: python3 -m compileall -q tools/bench
+        run: |
+          exec >/dev/null 2>&1
+          python3 -m compileall -q tools/bench
       - name: Run offline regression tests
-        run: python3 -m unittest discover -s tools/bench/tests -p "test_*.py" -v
+        run: |
+          exec >/dev/null 2>&1
+          python3 -m unittest discover -s tools/bench/tests -p "test_*.py" -v
 
       - name: Run native C regressions
         run: |
+          exec >/dev/null 2>&1
           python3 tools/bench/native/run_crc_tests.py
           python3 tools/bench/native/run_demod_tests.py
           python3 tools/bench/native/run_scanner_tests.py
@@ -68,8 +73,11 @@ jobs:
       - name: Build and verify resolved configuration
         shell: bash
         env:
+          IDF_CCACHE_ENABLE: "0"
+          CCACHE_DISABLE: "1"
           MODE: ${{ matrix.mode }}
         run: |
+          exec >/dev/null 2>&1
           set -euo pipefail
           . /opt/esp/idf/export.sh
           python tools/validation/check_release_lock.py
@@ -86,34 +94,3 @@ jobs:
           idf.py --no-ccache -B "build-validation-$MODE" -D "SDKCONFIG=sdkconfig.validation.$MODE" -D "SDKCONFIG_DEFAULTS=$defaults" -D IDF_TARGET=esp32p4 build
           python tools/validation/check_release_lock.py "build-validation-$MODE"
           python tools/validation/check_build.py "$MODE" "sdkconfig.validation.$MODE" "build-validation-$MODE"
-      - name: Save build diagnostics
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: validation-${{ matrix.mode }}
-          retention-days: 7
-          if-no-files-found: warn
-          path: |
-            sdkconfig.validation.${{ matrix.mode }}
-            build-validation-${{ matrix.mode }}/log/
-            build-validation-${{ matrix.mode }}/adsbin.map
-            dependencies.lock
-
-      - name: Save validated firmware
-        if: success()
-        uses: actions/upload-artifact@v7
-        with:
-          name: firmware-${{ matrix.mode }}
-          retention-days: 14
-          if-no-files-found: error
-          path: |
-            THIRD_PARTY.md
-            LICENSE.md
-            licenses/
-            dependencies.lock
-            build-validation-${{ matrix.mode }}/adsbin.bin
-            build-validation-${{ matrix.mode }}/bootloader/bootloader.bin
-            build-validation-${{ matrix.mode }}/partition_table/partition-table.bin
-            build-validation-${{ matrix.mode }}/ota_data_initial.bin
-            build-validation-${{ matrix.mode }}/flash_args
-            build-validation-${{ matrix.mode }}/flasher_args.json

@@ -1,21 +1,12 @@
-# ADSBin
+# ADSB-Remote
 
-A standalone, receive-only 1090 MHz Mode S / ADS-B receiver
-built on the ESP32-P4.
+A dedicated, low-power, ESP32-based ground receiver using a software-defined radio (SDR) for 1090 MHz Mode S and ADS-B reception, with Beast TCP forwarding, optional WireGuard transport, MLAT support and remote management without requiring a general-purpose computer at the antenna location.
 
-ADSBin connects a commodity RTL-SDR directly to the ESP32-P4
-High-Speed USB host, acquires raw I/Q samples, demodulates and
-decodes aircraft messages, and forwards received frames using
-the Beast TCP protocol over Wi-Fi.
+Formerly **ADSBin**. Version 1.0.0 is the initial ADSB-Remote production release. Existing configuration keys, setup network names, protocol identifiers and the adsbin.bin and adsbin.elf filenames remain compatible. This project retains the original ADSBin and Novabox.Works attribution.
 
-An optional WireGuard tunnel supports remote receiver
-deployments without exposing the Beast connection directly
-to the public internet.
+[Release notes](docs/RELEASE_1_0_0.md) · [Change history](CHANGELOG.md) · [Development roadmap](docs/DEVELOPMENT_ROADMAP.md)
 
-The receiver does not require a Raspberry Pi or other
-general-purpose computer at the antenna location. An existing
-feeder server receives the Beast stream and handles distribution
-to aircraft tracking networks.
+A downstream feeder handles distribution and MLAT processing. Local management uses plaintext HTTP on a trusted network. Keep it off the public internet.
 
 ## Features
 
@@ -35,7 +26,7 @@ to aircraft tracking networks.
 - Read-only serial status diagnostics.
 - Offline host regression tests and automated firmware builds.
 
-ADSBin is intended for experimental ground-based aircraft
+ADSB-Remote is intended for experimental ground-based aircraft
 monitoring and feeder deployments. It is not a certified
 aviation safety or navigation device.
 
@@ -156,9 +147,9 @@ remote Wi-Fi, cJSON and WireGuard.
 
 The initial dependency resolution requires network access.
 
-### Version 1.0 installation and recovery
+### Version 1.0.0 installation and recovery
 
-See the [software candidate](docs/V1_READINESS.md) and [single-receiver maintenance plan](docs/HARDWARE_VALIDATION.md). The standard flash utilities below are unsuitable for this production window. Verify the active application, installed bootloader, partition layout and complete rollback image before considering an application-only replacement. Preserve configuration and both processors. Stop on storage errors. A factory reset destroys credentials and cannot roll back an application.
+See the [release notes](docs/RELEASE_1_0_0.md) and [single-receiver maintenance plan](docs/HARDWARE_VALIDATION.md). The standard flash utilities below are unsuitable for this production window. Verify the active application, installed bootloader, partition layout and complete rollback image before considering an application-only replacement. Preserve configuration and both processors. Stop on storage errors. A factory reset destroys credentials and cannot roll back an application.
 
 ### Standard build
 
@@ -248,7 +239,7 @@ and the WireGuard documentation for additional details.
 
 ## Beast TCP forwarding
 
-ADSBin acts as a Beast TCP client and connects to the
+ADSB-Remote acts as a Beast TCP client and connects to the
 configured downstream receiver or feeder service.
 
 The Beast stream supports:
@@ -277,7 +268,7 @@ depend on the particular feeder installation.
 
 WireGuard support is optional at build time.
 
-It allows an ADSBin receiver at a remote location to send
+It allows an ADSB-Remote receiver at a remote location to send
 Beast data to an existing server over an encrypted tunnel.
 
 Management access over the tunnel is separately controlled.
@@ -299,7 +290,7 @@ to the public internet.
 Multilateration requires consistent relative arrival-time
 measurements across participating receivers.
 
-ADSBin derives Beast timestamps from the SDR sample stream
+ADSB-Remote derives Beast timestamps from the SDR sample stream
 rather than network arrival times.
 
 Timestamp integrity depends on uninterrupted acquisition,
@@ -403,7 +394,7 @@ See [host test documentation](tools/bench/tests/README.md).
 ## Repository layout
 
 ```text
-ADSBin/
+ADSB-Remote/
   main/
   components/
     common/
@@ -445,26 +436,13 @@ ADSBin/
 
 ## Validation status
 
-The standalone receiver cleanup has passed local
-compilation for LAN, VPN and maintenance build profiles,
-along with the offline host regression suite.
+The operator reported 23 hours of RC2 operation without reboot, with all expected services operational. The monitoring record is incomplete. This establishes neither a measured 24-hour interval nor hardware acceptance of the newly branded images. See the [evidence record](docs/PRODUCTION_ACCEPTANCE.md#release-evidence-for-v100).
 
-The December 15 maintenance image passed the extended
-[receiver reliability gate](docs/PRODUCTION_ACCEPTANCE.md#pr-31-extended-reliability-acceptance).
-That record identifies the tested ELF and limits of the field evidence.
-
-Current development priorities are:
-
-- Stable uninterrupted sample acquisition.
-- Reliable network and USB recovery.
-- Timestamp integrity and MLAT validation.
-- Secure remote provisioning and management.
-- Broader compatible SDR testing.
-- Maintainable and reproducible firmware builds.
+Keep the factory ESP32-C6 firmware. The startup version warning remains an accepted unresolved limitation. The v1.0.0 release covers only ESP32-P4 LAN, VPN and maintenance profiles.
 
 ## License and attribution
 
-ADSBin is distributed under the
+ADSB-Remote is distributed under the
 [PolyForm Noncommercial License 1.0.0](LICENSE.md).
 
 Commercial use requires separate licensing from the
@@ -477,7 +455,7 @@ See [THIRD_PARTY.md](THIRD_PARTY.md) and the
 
 ## Disclaimer
 
-ADSBin is an experimental, receive-only aircraft monitoring
+ADSB-Remote is an experimental, receive-only aircraft monitoring
 system. Reception and decoding may be incomplete, inaccurate
 or interrupted.
 

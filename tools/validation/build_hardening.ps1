@@ -10,10 +10,10 @@ if($mode -notin 'lan','vpn'){$d+=';tools/validation/sdkconfig.maintenance.defaul
 $b="build-validation-v1-$mode"
 $s="$b.config"
 if ((Test-Path -LiteralPath $b) -or (Test-Path -LiteralPath $s)) {throw 'Preserve existing builds. Use a clean workspace.'}
-if ((Get-FileHash -Algorithm SHA256 components/web_ui/index.html).Hash -ne '98090a9fd95e52e344ef0077053b3dec768850733d29d141ba3eccf4e73de7fb') {throw 'Use the approved LF web asset.'}
+if ((Get-FileHash -Algorithm SHA256 components/web_ui/index.html).Hash -ne '18f68698379b42275deacba4d09c2399e9c3973b71640f37863b942fc60b07de') {throw 'Use the approved LF web asset.'}
 python tools/validation/check_release_lock.py
 if ($LASTEXITCODE){exit 1}
-python "$env:IDF_PATH/tools/idf.py" --no-ccache -B $b -D "SDKCONFIG=$s" -D "SDKCONFIG_DEFAULTS=$d" -D IDF_TARGET=esp32p4 -D "PROJECT_VER=1.0-rc2-$mode" build *> "$b.log"
+python "$env:IDF_PATH/tools/idf.py" --no-ccache -B $b -D "SDKCONFIG=$s" -D "SDKCONFIG_DEFAULTS=$d" -D IDF_TARGET=esp32p4 build *> "$b.log"
 if ($LASTEXITCODE){exit 1}
 $checkMode=if($mode -in 'lan','vpn'){$mode}else{'maintenance'}
 python tools/validation/check_release_lock.py $b

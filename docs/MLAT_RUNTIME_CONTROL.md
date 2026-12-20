@@ -16,7 +16,7 @@ The Receiver page controls the emission of sample-derived timestamps in Beast TC
 4. Reboot while disabled, then enable and reboot; verify both settings persist. Confirm antenna location saves leave MLAT unchanged.
 5. Confirm unauthenticated or cross-origin POSTs are rejected, and malformed/non-boolean values do not change state.
 6. Build without CONFIG_ADSBIN_MLAT_EXPERIMENTAL: control is inactive, status reports unsupported/disabled, POST rejected, Beast frames retain zero timestamps.
-7. Verify USB/DSP counters and throughput remain stable. Keep production DietPi feeder untouched; use the isolated ADSBin test feed.
+7. Verify USB/DSP counters and throughput remain stable. Keep production DietPi feeder untouched; use the isolated ADSB-Remote test feed.
 
 Remote synchronization feedback and WireGuard activation are separate work.
 

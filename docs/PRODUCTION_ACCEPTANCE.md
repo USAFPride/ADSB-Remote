@@ -113,6 +113,22 @@ MLAT finished synchronized. Of 16,798 attempts, 16,767 succeeded (~99.815%) and 
 
 Defer separate DietPi investigation to correlate sanitized poll stages with service availability, response validity and network timing under separate authorization. Keep timestamp ordering unchanged. The existing C6 compatibility warning, occasional HTTP client socket warnings, missing favicon and Apple touch icon requests, and slow isolated password verification remain observations. The log review recommended no firmware change.
 
-## Version 1.0 candidate
+## Release evidence for v1.0.0
 
-The December 15?17 maintenance run remains useful historical evidence for the original image and login isolation. It cannot validate changed callbacks, storage handling, feedback parsing or any candidate binary. No new hardware result. Follow the [single-receiver gates](HARDWARE_VALIDATION.md) before any later maintenance. Record untested items explicitly, including C6 identity, signed OTA, physical reset and long-duration behavior. Use the [release checklist](V1_READINESS.md) for review.
+| Evidence | What it supports |
+|---|---|
+| Earlier RC2 startup and monitoring | The receiver started and monitoring was established. The Hosted warning displayed host 2.13.0 versus coprocessor 0.0.0, missing transport size, unknown transmit-buffer count and dynamic host receive allocation. These messages do not establish the installed C6 version. No continuous serial record or missing counter values are inferred. |
+| Operator report | 23 hours without reboot and all expected services operational. The operator accepted RC2 endurance with incomplete logging. Do not round up to 24 hours. |
+| Earlier field testing | The December 15–17 observations above apply to the earlier maintenance image only. |
+| Offline and modeled | Replay checks the decoder on fixed inputs. USB and storage fault fixtures model failures. Neither reproduces receiver scheduling or physical power loss. |
+| Untested | The final branded images have no new on-device acceptance. Hardware recovery, sustained resource margins and a complete 24-hour record require separate evidence. |
+
+The factory C6 remains unchanged. Accept its unresolved startup warning for this release. Neither experimental C6 image nor the temporary SDIO updater belongs in the release.
+
+## Historical rollback correction
+
+Two preserved 3 MiB slot reads agree. The 1,260,064-byte original application prefix matches the archived application. The remainder contained 1,315,499 bytes other than 0xFF. Preserve that data. The preinstallation validator assumed an entirely erased tail and the archived loader, so that validator cannot establish a pass for the historical device capture.
+
+The 23,936-byte installed bootloader readback matched the earlier build-validation-maint loader byte for byte (SHA-256 81d4e8813beedb9660140c7136d4d632edc1344760dac8501846a83d21545b80). It differed from the rollback archive loader (b1f4b3af7d3db71bc9394fa5a9c4e739a40edcf07f061e7f77dc955bc2f33296). Six timestamp digits differ before the checksum and image digest. This finding describes historical bytes only.
+
+Do not relax the validator or treat an unexpected tail as disposable. For future work stop on mismatch, verify the actual device, security state, bootloader, selected slot, table and OTA records independently, and require two matching complete readbacks, independent recovery and a reviewed restoration plan for every affected sector including tail data. Verify full restoration byte for byte. An application rollback cannot undo credential changes.

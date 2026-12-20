@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>ADSBin | Receiver</title>
+<title>ADSB-Remote | Receiver</title>
 <link rel="icon" href="data:,">
 <style>
 :root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#e7edf7;background:#090e1a}
@@ -40,10 +40,10 @@ footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!import
 </style>
 </head>
 <body>
-<header><div><div class="logo">ADSBin <span style="color:#59a9ff">/</span> Receiver</div><div class="sub">ESP32-P4 · Remote ADS-B receiver</div></div><span id="state" class="state" hidden>Connecting…</span><button id="landingLogin" type="button" class="primary" hidden>Login</button></header>
+<header><div><div class="logo">ADSB-Remote <span style="color:#59a9ff">/</span> Receiver</div><div class="sub">ESP32-P4 · Remote ADS-B receiver</div></div><span id="state" class="state" hidden>Connecting…</span><button id="landingLogin" type="button" class="primary" hidden>Login</button></header>
 <main>
 <div id="authGate" class="panel" style="max-width:520px;margin:24px auto" hidden>
-<h2 id="authTitle">ADSBin login</h2><p id="authHelp" class="small"></p><form id="authForm"><label for="authPass">Device password</label><input id="authPass" type="password" required autocomplete="current-password"><div id="authConfirmRow" hidden style="margin-top:14px"><label for="authConfirm">Confirm device password</label><input id="authConfirm" type="password" autocomplete="new-password"></div><p class="small" id="authMessage" role="status"></p><button class="primary" id="authSubmit">Login</button></form></div>
+<h2 id="authTitle">ADSB-Remote login</h2><p id="authHelp" class="small"></p><form id="authForm"><label for="authPass">Device password</label><input id="authPass" type="password" required autocomplete="current-password"><div id="authConfirmRow" hidden style="margin-top:14px"><label for="authConfirm">Confirm device password</label><input id="authConfirm" type="password" autocomplete="new-password"></div><p class="small" id="authMessage" role="status"></p><button class="primary" id="authSubmit">Login</button></form></div>
 <div id="publicRadar" hidden></div>
 <div id="app" hidden>
 <nav aria-label="Sections">
@@ -51,7 +51,7 @@ footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!import
 </nav>
 <section id="dashboard">
 <div class="panel operational-panel">
-<div class="operational-heading"><h2>ADSBin</h2><span id="overallHealth" class="state">Checking…</span></div>
+<div class="operational-heading"><h2>ADSB-Remote</h2><span id="overallHealth" class="state">Checking…</span></div>
 <div class="operational-grid">
 <div><div class="metric-label">Aircraft tracked</div><div class="metric-value" id="aircraft">—</div><div class="small">Mode S only: <span id="modeSOnly">—</span> · ADS-B/ES: <span id="esAircraft">—</span></div></div>
 <div><div class="metric-label">Messages/sec</div><div class="metric-value" id="messageRate">—</div><div class="small">All validated Mode S formats</div><div class="small">ADS-B/sec: <span id="adsbRate">—</span></div></div>
@@ -124,7 +124,7 @@ footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!import
 </div></div></section>
 <section id="receiver" hidden>
 <div class="panel"><h2>Antenna location</h2>
-<p class="small">Enter the antenna's actual WGS-84 latitude and longitude and elevation above mean sea level. This position is used for aircraft range and bearing. Latitude and longitude persist in the established ADSBin configuration; elevation persists in NVS.</p>
+<p class="small">Enter the antenna's actual WGS-84 latitude and longitude and elevation above mean sea level. This position is used for aircraft range and bearing. Latitude and longitude persist in the established ADSB-Remote configuration; elevation persists in NVS.</p>
 <div class="row">
 <div><label for="antennaLat">Latitude (degrees, north positive)</label><input id="antennaLat" type="number" step="any" min="-90" max="90" placeholder="42.000000"></div>
 <div><label for="antennaLon">Longitude (degrees, west negative)</label><input id="antennaLon" type="number" step="any" min="-180" max="180" placeholder="-85.000000"></div>
@@ -166,7 +166,7 @@ footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!import
 <p id="loggingNotice" role="status" class="small"></p>
 <button id="systemDiag" type="button">Refresh diagnostics</button> <button id="systemDownload" type="button" disabled>Download JSON</button>
 <pre id="systemDiagOut">Select Refresh diagnostics.</pre>
-<h2>Firmware update</h2><p class="small">Signed ADSBin application image only. Stage to inactive slot, then reboot separately. Confirm the trial only after verifying receiver and remote access; otherwise rollback is requested after ten minutes.</p>
+<h2>Firmware update</h2><p class="small">Signed ADSB-Remote application image only. Stage to inactive slot, then reboot separately. Confirm the trial only after verifying receiver and remote access; otherwise rollback is requested after ten minutes.</p>
 <p id="otaStatus" class="small">Select Check update status.</p><button id="otaCheck" type="button">Check update status</button>
 <input id="otaFile" type="file" accept=".bin" disabled><button id="otaUpload" type="button" disabled>Stage signed image</button> <button id="otaConfirm" type="button" disabled>Confirm running firmware</button><p id="otaNotice" class="small"></p></div>
 <details class="panel aircraft-panel" id="advancedDiagnostics">
@@ -177,7 +177,7 @@ footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!import
 <div class="card"><div class="label">DSP drops</div><div class="value" id="dsp">—</div></div></div><div class="panel"><h2>Receiver and network diagnostics</h2><pre id="raw">Loading…</pre></div></div>
 </details>
 </section>
-<footer>ADSBin experimental firmware · Values refresh every 3 seconds · Receiver operation does not depend on this page.</footer>
+<footer>ADSB-Remote experimental firmware · Values refresh every 3 seconds · Receiver operation does not depend on this page.</footer>
 </div>
 </main>
 <script>
@@ -215,7 +215,7 @@ function showAuth(configured,msg='') {
  if(polling){clearInterval(polling);polling=null;}
  setupMode=!configured;
  $('app').hidden=true;$('authGate').hidden=false;
- $('authTitle').textContent=setupMode?'Initialize ADSBin':'ADSBin login';
+ $('authTitle').textContent=setupMode?'Initialize ADSB-Remote':'ADSB-Remote login';
  $('authHelp').textContent=setupMode?'Create an administrator password (12–63 printable ASCII characters). The setup AP is protected; HTTP traffic is unencrypted.':'Enter your device password. Use trusted local networks only.';
  $('authConfirmRow').hidden=!setupMode;
  $('authConfirm').required=setupMode;
@@ -315,7 +315,7 @@ $('systemDownload').addEventListener('click',()=>{
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 $('systemReboot').addEventListener('click',async()=>{
- if(!authenticated||!confirm('Reboot ADSBin? The receiver and VPN will disconnect. Verify saved settings and physical recovery access first.'))return;
+ if(!authenticated||!confirm('Reboot ADSB-Remote? The receiver and VPN will disconnect. Verify saved settings and physical recovery access first.'))return;
  $('systemReboot').disabled=true;
  try{
   const result=await authPost('/api/system/reboot',{confirm:true});
@@ -339,7 +339,7 @@ async function otaRefresh(){
 $('otaCheck').addEventListener('click',otaRefresh);
 $('otaUpload').addEventListener('click',async()=>{
  const file=$('otaFile').files[0];
- if(!authenticated||!file||!confirm('Stage this signed ADSBin image? Flash writing may interrupt reception. Keep physical recovery available.'))return;
+ if(!authenticated||!file||!confirm('Stage this signed ADSB-Remote image? Flash writing may interrupt reception. Keep physical recovery available.'))return;
  $('otaUpload').disabled=true;$('otaFile').disabled=true;$('otaNotice').textContent='Uploading and verifying…';
  try{
   const r=await fetch('/api/system/ota',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
@@ -528,7 +528,7 @@ $('testWifi').addEventListener('click',async ()=>{
   try{
    const response=await fetch('/api/wifi/test',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
    if(!response.ok)throw Error('HTTP '+response.status+' '+(await response.text()).slice(0,100));
-   $('wifiTestStatus').textContent='Connection requested. Watch DHCP/IP and RSSI updates below; the ADSBin AP remains active.';
+   $('wifiTestStatus').textContent='Connection requested. Watch DHCP/IP and RSSI updates below; the ADSB-Remote AP remains active.';
   }catch(e){$('wifiTestStatus').textContent='Could not start test: '+e.message;}
 });
 $('saveWireGuard').addEventListener('click',async()=>{

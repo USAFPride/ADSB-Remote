@@ -1,6 +1,8 @@
 # Architecture
 
-ADSBin is a standalone ground-based 1090 MHz Mode S / ADS-B receiver, not an airborne GDL90/ForeFlight system. Target: Waveshare ESP32-P4-WIFI6-DEV-KIT, P4 rev 3.2 observed, 400 MHz, 16 MB flash and 32 MB PSRAM; onboard ESP32-C6 Wi-Fi via SDIO. Toolchain ESP-IDF 6.0.3, minimum P4 rev 3.01.
+For v1.0.0 the data path remains single-band and uses one USB SDR. The factory ESP32-C6 remains a Wi-Fi coprocessor. No C6 updater, second receiver, weather decoder or additional network service is part of these builds. The internal adsbin project name and persistent identifiers remain unchanged.
+
+ADSB-Remote is a standalone ground-based 1090 MHz Mode S / ADS-B receiver, not an airborne GDL90/ForeFlight system. Target: Waveshare ESP32-P4-WIFI6-DEV-KIT, P4 rev 3.2 observed, 400 MHz, 16 MB flash and 32 MB PSRAM; onboard ESP32-C6 Wi-Fi via SDIO. Toolchain ESP-IDF 6.0.3, minimum P4 rev 3.01.
 
 ```text
 Antenna -> RTL-SDR -> USB bulk IQ -> bounded IQ ring -> demodulation (core 0)
@@ -24,7 +26,7 @@ Downstream MLAT status -> authenticated-token feedback worker -> status display
 | Host and native regression | tools/bench |
 | Build validation | tools/validation |
 
-Current stream: unsigned interleaved 8-bit IQ, 2 MS/s (4 MB/s), 16,384 pairs per block, nominal block duration 8.192 ms. USB and DSP must never wait for the network. Preserve original physical sample origin when recovering timing hypotheses; invalidate timestamps on known acquisition discontinuities according to existing policy. Downstream feeder performs submission and MLAT processing; ADSBin does not independently compute network MLAT positions.
+Current stream: unsigned interleaved 8-bit IQ, 2 MS/s (4 MB/s), 16,384 pairs per block, nominal block duration 8.192 ms. USB and DSP must never wait for the network. Preserve original physical sample origin when recovering timing hypotheses; invalidate timestamps on known acquisition discontinuities according to existing policy. Downstream feeder performs submission and MLAT processing; ADSB-Remote does not independently compute network MLAT positions.
 
 Build profiles: LAN, VPN, maintenance. VPN never falls back to unencrypted LAN forwarding. Public map uses narrowly allowlisted read-only endpoints; private management remains authenticated.
 

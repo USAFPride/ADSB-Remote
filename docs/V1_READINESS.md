@@ -1,5 +1,7 @@
 # ADSBin 1.0 RC2 consolidated correction report
 
+**Historical RC2 record.** The checklist, candidate digests and proposed PR text below describe the earlier package. See [v1.0.0 release notes](RELEASE_1_0_0.md) and the [later evidence](PRODUCTION_ACCEPTANCE.md#release-evidence-for-v100) for current scope.
+
 **Ready for PR review. Release and installation remain on hold.** The accepted receiver stays at 2 MS/s and 400 MHz. The changes address reproducible stream-boundary and storage failures and one feedback parsing error. No additional reception path, always-on profiler or new service. No physical access, server test, current advisory lookup or remote CI run.
 
 ## Baseline and scope
