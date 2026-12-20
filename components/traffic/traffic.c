@@ -1,11 +1,11 @@
 /**
  * @file    traffic.c
- * @brief   ICAO-keyed traffic table manager — implementation (plan S4.4).
+ * @brief   ICAO-keyed traffic table manager — implementation.
  *
  * @details
  *   This file owns the live "what aircraft do we currently know about" table.
- *   It is fed one ::adsb_msg_t at a time by the single decode-task writer and
- *   read back, point-in-time, by the output sinks. Everything is guarded by a
+ *   It is fed one ::adsb_msg_t at a time by the traffic task and
+ *   read back, point-in-time, by the map. Everything is guarded by a
  *   single per-instance FreeRTOS mutex so the (Core-1) writer and the (Core-1)
  *   readers never tear a ::traffic_target_t.
  *
@@ -17,15 +17,14 @@
  *     - Critical sections are SHORT: no logging, no I/O, no allocation while the
  *       lock is held. (We do compute relative geometry under the lock, but that
  *       is a handful of transcendental ops, not blocking work.)
- *     - The lock is NEVER taken from Core 0 — only the decode/sink tasks on
+ *     - The lock is NEVER taken from Core 0 — only the traffic and map tasks on
  *       Core 1 ever enter here, so a plain (non-ISR) mutex is correct.
  *
  *   The table itself is a flat, pre-allocated array of slots. With the default
  *   256-target capacity a linear scan for "find by ICAO" / "find oldest" is a
  *   few microseconds and avoids the failure modes (rehash storms, pointer churn)
  *   of a fancier structure on a memory-constrained MCU. We keep a dense
- *   @c live_count so the cheap status queries (count / count_with_position) and
- *   sizing helpers stay O(1) where the contract implies they should be cheap.
+ *   @c live_count for constant-time status queries.
  *
  * @copyright Novabox / ADSBin. Receive-only, experimental, non-certified.
  */
@@ -100,7 +99,7 @@ struct traffic_mgr_s {
 
     receiver_ref_t     receiver_ref;      /**< Last reference installed; .valid gates it.*/
 
-    traffic_stats_t   stats;        /**< Cumulative counters (survive clear()).   */
+    traffic_stats_t   stats;        /**< Cumulative counters.   */
 };
 
 /* The helpers below refer to the manager by its bare tag name. C has no implicit
@@ -327,11 +326,7 @@ static void traffic_track_peak(traffic_mgr_s *m)
  *   but no callsign, or velocity but no altitude. We therefore merge field-group
  *   by field-group under each `has_*` guard, leaving previously-learned fields
  *   intact when a frame is silent about them. last_seen_us and msg_count always
- *   advance; first_seen_us is only set by the caller on creation.
- *
- * @param[out] produced_fix  Set true iff this merge turned an unfixed/refreshed
- *                           position into a freshly-valid one (drives the
- *                           POSITION_FIX result code).
+ *   advance.
  */
 static void traffic_merge_msg(traffic_mgr_s *m, traffic_target_t *t,
                               const adsb_msg_t *msg, bool *produced_fix)
@@ -344,12 +339,6 @@ static void traffic_merge_msg(traffic_mgr_s *m, traffic_target_t *t,
         t->has_extended_squitter=true;
     if (t->msg_count < TRAFFIC_MSG_COUNT_MAX) {
         t->msg_count++;
-    }
-
-    // Signal level: only overwrite when the frame actually reports one (-1 means
-    // "unknown" in the ABI), so a quiet frame doesn't erase a good RSSI reading.
-    if (msg->signal_level >= 0) {
-        t->signal_level = msg->signal_level;
     }
 
     if(msg->has_squawk){t->has_squawk=true;t->squawk=msg->squawk;}
@@ -366,19 +355,15 @@ static void traffic_merge_msg(traffic_mgr_s *m, traffic_target_t *t,
         t->has_category     = true;
     }
 
-    // ── Position. The freshest absolute fix wins; note whether THIS merge is
-    //    the one that took the target from "no fix" to "has fix" for the result
-    //    code, but also count a refreshed fix on an already-positioned target.─
     if (msg->has_position) {
         const bool was_valid = t->position_valid;
 
         t->lat_deg        = msg->lat_deg;
         t->lon_deg        = msg->lon_deg;
         t->position_us    = msg->rx_time_us;
-        t->on_ground      = msg->on_ground;
         t->position_valid = true;
 
-        // A "position fix" event for the caller means we now hold a valid fix
+        // A "position fix" event for diagnostics means we now hold a valid fix
         // that we did not hold before this merge.
         if (!was_valid) {
             *produced_fix = true;
@@ -424,7 +409,6 @@ void traffic_config_default(traffic_config_t *out_cfg)
     out_cfg->max_targets             = TRAFFIC_DEFAULT_MAX_TARGETS;
     out_cfg->expiry_ms               = TRAFFIC_DEFAULT_EXPIRY_MS;
     out_cfg->position_stale_ms       = TRAFFIC_DEFAULT_POSITION_STALE_MS;
-    out_cfg->enable_sanity_filter    = true;     // on by default
 }
 
 esp_err_t traffic_init(const traffic_config_t *cfg, traffic_handle_t *out_handle)
@@ -483,37 +467,11 @@ esp_err_t traffic_init(const traffic_config_t *cfg, traffic_handle_t *out_handle
     return ESP_OK;
 }
 
-esp_err_t traffic_deinit(traffic_handle_t handle)
-{
-    if (handle == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    // Take the lock once to fence any in-flight call, then tear down. After this
-    // the handle is invalid; callers must not use it again (documented contract).
-    if (handle->lock != NULL) {
-        xSemaphoreTake(handle->lock, portMAX_DELAY);
-        xSemaphoreGive(handle->lock);
-        vSemaphoreDelete(handle->lock);
-        handle->lock = NULL;
-    }
-
-    // Free the slot array, then the control block.
-    if (handle->slots != NULL) {
-        heap_caps_free(handle->slots);
-        handle->slots = NULL;
-    }
-    heap_caps_free(handle);
-
-    return ESP_OK;
-}
-
 /* ═══════════════════════════════════════════════════════════════════════════
  *  Write path
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-esp_err_t traffic_ingest(traffic_handle_t handle, const adsb_msg_t *msg,
-                         traffic_ingest_result_t *out_result)
+esp_err_t traffic_ingest(traffic_handle_t handle, const adsb_msg_t *msg)
 {
     if (handle == NULL || msg == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -528,7 +486,6 @@ esp_err_t traffic_ingest(traffic_handle_t handle, const adsb_msg_t *msg,
     // Count the ingest attempt regardless of outcome.
     handle->stats.total_ingested++;
 
-    traffic_ingest_result_t result;
     bool produced_fix=false;
     traffic_slot_t *slot=traffic_find_slot(handle,icao);
     adsb_msg_t filtered;
@@ -546,7 +503,7 @@ esp_err_t traffic_ingest(traffic_handle_t handle, const adsb_msg_t *msg,
             ++handle->stats.filtered_motion;position_rejected=true;
         }
         if(position_rejected){
-            /* Preserve identity, altitude, signal and liveness; never refresh a rejected fix. */
+            /* Preserve identity, altitude and liveness; never refresh a rejected fix. */
             filtered=*msg;filtered.has_position=false;msg=&filtered;
         }
     }
@@ -554,12 +511,9 @@ esp_err_t traffic_ingest(traffic_handle_t handle, const adsb_msg_t *msg,
     if (slot != NULL) {
         // Existing target → straight merge.
         traffic_merge_msg(handle, &slot->target, msg, &produced_fix);
-        result = produced_fix ? TRAFFIC_INGEST_POSITION_FIX
-                              : TRAFFIC_INGEST_UPDATED;
         handle->stats.total_updated++;
     } else {
         // New target. Find a free slot; if the table is full, evict the oldest.
-        bool evicted = false;
         slot = traffic_find_free(handle);
 
         if (slot == NULL) {
@@ -569,10 +523,8 @@ esp_err_t traffic_ingest(traffic_handle_t handle, const adsb_msg_t *msg,
             // is full here so this is guaranteed non-NULL, but guard anyway.
             if (slot == NULL) {
                 xSemaphoreGive(handle->lock);
-                if (out_result) { *out_result = TRAFFIC_INGEST_UPDATED; }
                 return ESP_ERR_NO_MEM;
             }
-            evicted = true;
             // The evicted slot is being recycled, not aged out, so it is NOT an
             // "expired" event — but live_count is about to be re-added below, so
             // decrement first to keep the running tally exact.
@@ -580,28 +532,17 @@ esp_err_t traffic_ingest(traffic_handle_t handle, const adsb_msg_t *msg,
         }
 
         // Zero the recycled/blank slot so no stale field survives into the new
-        // target, then seed the immutable identity / first-seen fields.
+        // target, then seed the immutable identity.
         memset(&slot->target, 0, sizeof(slot->target));
         slot->occupied            = true;
         slot->target.icao         = icao;
-        slot->target.first_seen_us = msg->rx_time_us;
-        slot->target.signal_level  = -1;   // "unknown" until a frame reports one
 
         handle->live_count++;
 
         // Merge the message contents into the fresh record.
         traffic_merge_msg(handle, &slot->target, msg, &produced_fix);
 
-        // Account: a fresh target is always "new"; we also surface eviction and
-        // a same-frame position fix where they apply.
         handle->stats.total_new++;
-        if (evicted) {
-            result = TRAFFIC_INGEST_FULL_EVICTED;
-        } else if (produced_fix) {
-            result = TRAFFIC_INGEST_POSITION_FIX;
-        } else {
-            result = TRAFFIC_INGEST_NEW;
-        }
     }
 
     // A position fix is counted whenever a merge produced one, on new or
@@ -624,7 +565,6 @@ esp_err_t traffic_ingest(traffic_handle_t handle, const adsb_msg_t *msg,
 
     xSemaphoreGive(handle->lock);
 
-    if (out_result) { *out_result = position_rejected ? TRAFFIC_INGEST_FILTERED_SANITY : result; }
     return ESP_OK;
 }
 
@@ -729,58 +669,6 @@ esp_err_t traffic_age(traffic_handle_t handle, int64_t now_us,
  *  Read path
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-esp_err_t traffic_get(traffic_handle_t handle, uint32_t icao,
-                      traffic_target_t *out_target)
-{
-    if (handle == NULL || out_target == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    // Normalise the key so a caller passing a 32-bit value with junk in the top
-    // byte still matches the stored 24-bit address.
-    const uint32_t key = icao & 0x00FFFFFFu;
-
-    esp_err_t ret = ESP_ERR_NOT_FOUND;
-
-    xSemaphoreTake(handle->lock, portMAX_DELAY);
-
-    const traffic_slot_t *slot = traffic_find_slot(handle, key);
-    if (slot != NULL) {
-        *out_target = slot->target;   // single struct copy under the lock
-        ret = ESP_OK;
-    }
-
-    xSemaphoreGive(handle->lock);
-    return ret;
-}
-
-esp_err_t traffic_snapshot(traffic_handle_t handle, traffic_target_t *out_array,
-                           size_t capacity, size_t *out_count)
-{
-    if (handle == NULL || out_array == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    size_t copied = 0;
-
-    xSemaphoreTake(handle->lock, portMAX_DELAY);
-
-    // Copy out up to @p capacity live targets. We stop early if the caller's
-    // buffer is smaller than the live set (sized via traffic_count); the count
-    // we report reflects what was actually copied, not the live total.
-    for (uint16_t i = 0; i < handle->capacity && copied < capacity; ++i) {
-        if (handle->slots[i].occupied) {
-            out_array[copied] = handle->slots[i].target;
-            copied++;
-        }
-    }
-
-    xSemaphoreGive(handle->lock);
-
-    if (out_count) { *out_count = copied; }
-    return ESP_OK;
-}
-
 esp_err_t traffic_iterate(traffic_handle_t handle, traffic_visit_fn visit,
                           void *user_ctx, size_t *out_visited)
 {
@@ -826,29 +714,6 @@ size_t traffic_count(traffic_handle_t handle)
     return n;
 }
 
-size_t traffic_count_with_position(traffic_handle_t handle)
-{
-    if (handle == NULL) {
-        return 0;
-    }
-
-    size_t n = 0;
-
-    xSemaphoreTake(handle->lock, portMAX_DELAY);
-
-    // No dedicated counter for this (positions come and go with aging), so a
-    // short scan is the honest answer. Capacity is small and this is a status
-    // query, not a hot-path call.
-    for (uint16_t i = 0; i < handle->capacity; ++i) {
-        if (handle->slots[i].occupied && handle->slots[i].target.position_valid) {
-            n++;
-        }
-    }
-
-    xSemaphoreGive(handle->lock);
-    return n;
-}
-
 /* ═══════════════════════════════════════════════════════════════════════════
  *  Diagnostics / maintenance
  * ═══════════════════════════════════════════════════════════════════════════ */
@@ -870,28 +735,5 @@ esp_err_t traffic_get_stats(traffic_handle_t handle, traffic_stats_t *out_stats)
     }
     xSemaphoreGive(handle->lock);
 
-    return ESP_OK;
-}
-
-esp_err_t traffic_clear(traffic_handle_t handle)
-{
-    if (handle == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    xSemaphoreTake(handle->lock, portMAX_DELAY);
-
-    // Drop every live target. Cumulative stats are intentionally preserved (the
-    // header documents this as a test/band reset, not a counter reset) — but the
-    // current live tally must fall to zero.
-    for (uint16_t i = 0; i < handle->capacity; ++i) {
-        handle->slots[i].occupied = false;
-    }
-    handle->live_count = 0;
-
-    // current_live_count tracks the live tally; peak stays as the high-water mark.
-    handle->stats.current_live_count = 0;
-
-    xSemaphoreGive(handle->lock);
     return ESP_OK;
 }

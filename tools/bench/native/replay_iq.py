@@ -44,7 +44,7 @@ int main(int argc,char **argv)
         uint64_t origin=pair-prefix;
         unsigned total=n+prefix;
         unsigned consumed=process_magnitude(mag,total,(int64_t)(origin/2),
-            2000000u,origin,true,0,0,true);
+            2000000u,origin,true,true);
         demod_stream_save(&stream,mag,total,consumed,seq++,origin,
             (int64_t)(origin/2),true);
         pair+=n;

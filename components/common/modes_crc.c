@@ -1,21 +1,6 @@
 /**
  * @file    modes_crc.c
- * @brief   Mode-S / ADS-B frame decoder with internal CPR position resolution.
- *
- * @details
- *   This is the Stage-3 worker of the ADSBin pipeline. It takes raw, CRC-unchecked
- *   candidate frames produced by demod1090, validates the 24-bit Mode-S parity,
- *   gates to the ADS-B downlink formats (DF17 / DF18), parses the message body
- *   (identification, airborne position, velocity), and — crucially — RESOLVES the
- *   position locally. It owns a fixed-size per-ICAO even/odd CPR pairing cache so
- *   the emitted ::adsb_msg_t already carries an absolute WGS-84 latitude/longitude
- *   when @c has_position is set; the traffic manager never sees raw CPR.
- *
- *   Everything here runs on Core 1 (::ADSBIN_CORE_DECODE) inside a single decode
- *   task. The pairing cache is therefore single-owner and is deliberately NOT
- *   internally locked — that is a documented invariant, not an oversight. The
- *   only cross-task reader is modes_decode_get_stats(), which takes a cheap
- *   word-by-word snapshot of the counters.
+ * @brief Shared Mode S parity checks and correction lookup.
  *
  * @par CRC provenance
  *   The 24-bit Mode-S CRC uses the standard generator polynomial 0xFFF409. The

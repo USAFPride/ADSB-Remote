@@ -28,7 +28,6 @@ extern "C" {
  *  normaliser that turns the raw integer back into a [0,1) fraction; both the
  *  global and local decoders lean on it, so it lives here once.
  * ─────────────────────────────────────────────────────────────────────────── */
-#define CPR_BITS        17                       /**< Encoded field width.        */
 #define CPR_MAX         131072.0                 /**< 2^17, the fraction divisor. */
 #define CPR_NZ          15                       /**< Number of latitude zones NZ.*/
 

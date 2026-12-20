@@ -51,7 +51,6 @@ int demod1090_core_slice_quality(const uint16_t *m,uint32_t n,uint32_t start,
 #endif
 
 /* Bounded dump1090-style recovery at 2 MS/s. The original buffer is read-only. */
-bool demod1090_core_phase_eligible(const uint16_t *m,uint32_t n,uint32_t start,unsigned bits);
 #ifndef ADSBIN_PHASE_BUDGET_ELIGIBLE
 #define ADSBIN_PHASE_BUDGET_ELIGIBLE 1
 #endif

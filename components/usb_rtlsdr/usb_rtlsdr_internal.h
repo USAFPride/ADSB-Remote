@@ -52,13 +52,6 @@ extern "C" {
 #define RTLSDR_VID_REALTEK        0x0BDAu  /**< Realtek Semiconductor vendor ID. */
 #define RTLSDR_PID_2832           0x2832u  /**< RTL2832U generic DVB-T.          */
 #define RTLSDR_PID_2838           0x2838u  /**< RTL2838 (most RTL-SDR sticks).   */
-#define RTLSDR_PID_NESDR_SMART    0x2832u  /**< Nooelec variants reuse 0x2832/38.*/
-
-/* The DVB-T data path is a single bulk-IN endpoint. On every Realtek stick this
- * is endpoint 1 IN (address 0x81); we still verify it by parsing the interface
- * descriptor rather than hard-trusting the address. */
-#define RTLSDR_BULK_IN_EP_ADDR    0x81u
-
 /* The dongle exposes exactly one interface (bInterfaceNumber 0, alt-setting 0)
  * carrying the DVB-T transport-stream bulk endpoint we repurpose for raw IQ. */
 #define RTLSDR_INTF_NUMBER        0u
@@ -85,7 +78,6 @@ extern "C" {
 
 /* Register "blocks" selected via the high byte of wIndex. Names follow the
  * datasheet's functional grouping. */
-#define RTL_BLK_DEMOD             0x0000u  /**< OFDM/DVB-T demodulator regs.     */
 #define RTL_BLK_USB               0x0100u  /**< USB controller / FIFO regs.      */
 #define RTL_BLK_SYS               0x0200u  /**< System / GPIO / clock regs.      */
 #define RTL_BLK_I2C               0x0600u  /**< I2C master (tuner bus) window.   */
@@ -98,23 +90,19 @@ extern "C" {
 /* ── SYS-block registers (RTL_BLK_SYS) ─────────────────────────────────────── */
 #define RTL_SYS_DEMOD_CTL         0x3000u  /**< Demod control: ADC/clk/IR power. */
 #define RTL_SYS_GPO               0x3001u  /**< GPIO output value.               */
-#define RTL_SYS_GPI               0x3002u  /**< GPIO input value.                */
 #define RTL_SYS_GPOE              0x3003u  /**< GPIO output enable.              */
 #define RTL_SYS_GPD               0x3004u  /**< GPIO direction.                  */
 #define RTL_SYS_DEMOD_CTL_1       0x300Bu  /**< Secondary demod control.         */
 
 /* DEMOD_CTL bit meanings (clean-room from the datasheet's demod-control field).
  * Bit layout: ADC enable for I and Q, the on-chip clock-out gate, and reset. */
-#define RTL_DEMOD_CTL_ADC_Q       0x08u    /**< Power the Q-channel ADC.         */
-#define RTL_DEMOD_CTL_ADC_I       0x10u    /**< Power the I-channel ADC.         */
-#define RTL_DEMOD_CTL_RESET_DGTL  0x04u    /**< Hold the digital core in reset.  */
 
 /* GPIO bit that gates the bias-tee FET on the antenna port. On RTL-SDR.com v3
  * style hardware the 4.5 V bias-tee is switched by GPIO0; some Nooelec units use
- * GPIO0 as well. We drive GPIO0 high to enable. Exposed via set_bias_tee. */
+ * GPIO0 as well. We drive GPIO0 high to enable. */
 #define RTL_GPIO_BIAS_TEE         0x01u    /**< GPIO0 mask.                      */
 
-/* ── DEMOD-block registers (RTL_BLK_DEMOD) ─────────────────────────────────── */
+/* ── DEMOD-block registers ─────────────────────────────────── */
 /* The demod block is paged: the low byte of the 16-bit address is the in-page
  * offset, the page number rides in the LOW byte of wIndex when this block is
  * selected. Page 1, offset 0x01 holds the I2C-repeater enable bit (datasheet:
@@ -199,22 +187,13 @@ extern "C" {
 /* Writable function registers (subset we touch), with the datasheet meaning of
  * the fields we set. Each name maps to a real R820T2 register address. */
 #define R820T_REG_LNA_GAIN        0x05u  /**< LNA gain + loop-through + AGC mode.*/
-#define R820T_REG_PWR_PDET        0x06u  /**< Power-detect / filter power.       */
 #define R820T_REG_MIXER_GAIN      0x07u  /**< Mixer gain + mixer AGC mode.       */
-#define R820T_REG_MIXBUF          0x08u  /**< Mixer buffer power.                */
-#define R820T_REG_IFFILT          0x09u  /**< IF filter power / current.         */
-#define R820T_REG_FILT_CAL        0x0Au  /**< Filter auto-cal + VGA mode.        */
-#define R820T_REG_FILT_BW         0x0Bu  /**< Channel filter bandwidth select.   */
 #define R820T_REG_VGA_GAIN        0x0Cu  /**< VGA (IF) gain + VGA AGC mode.      */
-#define R820T_REG_LNA_TOP         0x0Du  /**< LNA AGC loop top voltage.          */
-#define R820T_REG_MIX_TOP         0x0Eu  /**< Mixer AGC loop top voltage.        */
 #define R820T_REG_PLL_VCO         0x10u  /**< Reference divider + VCO settings.  */
 #define R820T_REG_PLL_FRAC_LO     0x15u  /**< Sigma-delta fractional [7:0].      */
 #define R820T_REG_PLL_FRAC_HI     0x16u  /**< Sigma-delta fractional [15:8].     */
 #define R820T_REG_PLL_NINT        0x14u  /**< Integer divider Ni and Si.        */
 #define R820T_REG_PLL_SDM_CTRL    0x12u  /**< VCO current and SDM power control.*/
-#define R820T_REG_TF_FILTER       0x1Au  /**< Tracking-filter / PLL auto.        */
-#define R820T_REG_FILTER_GATE     0x1Bu  /**< Filter gate + tracking band.       */
 
 /* AGC-mode bits (datasheet: each gain register's bit4 selects auto vs manual
  * for that stage). Convention used here, matching the R820T2 register
@@ -254,9 +233,6 @@ extern "C" {
 /* Maximum number of simultaneously adopted SDR receivers. */
 #define RTLSDR_MAX_DEVICES           1u
 
-/* HS bulk max-packet for the RTL2832U data endpoint (USB 2.0 high speed). */
-#define RTLSDR_BULK_MPS_HS           512u
-
 /* Default driver task knobs. The USB host + bulk path are the hardest real-time
  * thing on Core 0, so the housekeeping task runs at a high priority but below
  * the demod that consumes from us is irrelevant here (separate task). */
@@ -279,20 +255,17 @@ extern "C" {
  *  path reaches the right slot WITHOUT the lock by carrying a `usb_rtlsdr_dev_t*`
  *  in usb_transfer_t.context (set when the URB / ctrl transfer is allocated), so a
  *  bulk-IN completion knows which device it belongs to before it takes the lock
- *  for its short stats update. The single usb_task drives ALL chip I/O, so two
- *  devices are configured serially on the same task — never concurrently.
+ *  for its short stats update. The USB task owns all chip I/O.
  * ═══════════════════════════════════════════════════════════════════════════ */
 typedef struct {
     /* ---- receiver slot identity ---- */
     bool             in_use;        /**< Slot currently holds an open device.   */
-    int              index;         /**< This slot's index (0 or 1) for events. */
+    int              index;         /**< Slot number for diagnostics. */
 
     /* ---- resolved stream config (post-defaults), PER device ---- */
-    uint32_t center_freq_hz;        /**< Requested centre frequency.           */
     uint32_t pll_lo_hz;
     bool pll_lock_known;
     bool pll_locked;
-    uint32_t sample_rate_sps;       /**< Current sample rate.                   */
     usb_rtlsdr_gain_mode_t gain_mode;
     int      gain_tenth_db;         /**< Requested fixed gain (tenths of dB).   */
     int      freq_correction_ppm;   /**< Frequency-correction trim.             */
@@ -300,17 +273,9 @@ typedef struct {
 
     /* ---- USB host handles for THIS device ---- */
     usb_device_handle_t      dev;        /**< Open device (NULL if none).        */
-    uint8_t                  dev_addr;   /**< Bus address of the open device.    */
-    uint8_t                  port_num;   /**< Parent hub PORT number (stable per
-                                          *   physical socket — used to bind the
-                                          *   1090/978 role to a fixed port).    */
+    uint8_t                  port_num;   /**< Parent port for diagnostics. */
     uint8_t                  bulk_ep;    /**< Bulk-IN endpoint address.          */
-    uint16_t                 bulk_mps;   /**< Bulk-IN max packet size.           */
 
-    /* ---- control-transfer plumbing (per device: the EP0 transfer + its flag) -
-     *      Each device owns its OWN reusable EP0 transfer and completion flag.
-     *      ctrl_complete MUST be per-device because two devices' control I/O is
-     *      driven by the same task but against distinct endpoints. -------------- */
     usb_transfer_t   *ctrl_xfer;         /**< Reusable EP0 control transfer.     */
     volatile bool     ctrl_complete;     /**< Raised by this device's ctrl cb.   */
 
@@ -330,12 +295,6 @@ typedef struct {
     bool             gap_pending;   /**< Cleared only after successful delivery. */
     bool             have_i;        /**< One byte held across short transfers. */
     uint8_t          pending_i;
-    /* Experimental USB-throughput-calibrated clock. Single USB task owns state. */
-    uint64_t         mlat_cal_anchor_sample;
-    uint64_t         mlat_cal_anchor_ticks;
-    uint64_t         mlat_cal_window_sample;
-    int64_t          mlat_cal_window_us;
-    uint32_t         mlat_cal_rate_sps; /**< Smoothed throughput, 0 until initial window. */
 
     /* ---- R820T2 writable-register shadow (no RMW on the chip) ---- */
     uint8_t          r82_shadow[R820T_NUM_REGS];
@@ -353,13 +312,8 @@ typedef struct {
                                           *   bulk fault dropped urbs_inflight to 0
                                           *   and nothing ever restarted it.       */
 
-    /* Start and stop requests are applied only by the USB task. */
+    /* Start requests are applied only by the USB task. */
     volatile bool    cfg_dirty_start;    /**< Start streaming when possible.     */
-    volatile bool    cfg_dirty_stop;     /**< Stop streaming.                    */
-
-    /* ---- identity of the open device (filled at open) ---- */
-    usb_rtlsdr_device_info_t info;
-
     /* ---- effective-rate measurement (windowed) ---- */
     int64_t          rate_window_us;     /**< Start of the current 1 s window.   */
     uint64_t         rate_window_bytes;  /**< Bytes seen in the current window.  */
@@ -373,18 +327,14 @@ typedef struct {
 /* ═══════════════════════════════════════════════════════════════════════════
  *  The module-private singleton (PROCESS-GLOBAL state).
  *
- *  Holds the one-and-only things that the whole driver shares regardless of how
- *  many dongles are present: the install config, the single USB Host client, the
- *  one housekeeping/USB task, the NEW_DEV queue, the event callback and the ONE
- *  recursive lock. The per-device state lives in the `dev[]` array — each slot is
- *  a ::usb_rtlsdr_dev_t with its own ring, URBs, tuner shadow and stats.
+ *  The USB task owns the host client and the single receiver slot.
  *
  *  All cross-thread access to any mutable per-device field still goes through
  *  `lock` so a Core-1 start or status call cannot tear a value the Core-0
- *  completion path is updating — there is exactly one lock for every slot.
+ *  completion path is updating.
  * ═══════════════════════════════════════════════════════════════════════════ */
 typedef struct {
-    /* ---- resolved install config (post-defaults), shared by all slots ---- */
+    /* Resolved install configuration. */
     size_t  ring_capacity_blocks;   /**< IQ ring depth in blocks.               */
     size_t  block_size_pairs;       /**< IQ pairs per delivered block.          */
     int     task_priority;          /**< Housekeeping/USB task priority.        */
@@ -398,26 +348,19 @@ typedef struct {
     /* ---- USB host client (ONE, shared) ---- */
     usb_host_client_handle_t client;     /**< Our USB Host client.              */
 
-    /* ---- task / lifecycle (ONE task drives every slot) ---- */
+    /* USB task lifecycle. */
     TaskHandle_t     task;               /**< USB host + housekeeping task.      */
     volatile bool    task_run;           /**< Task keeps looping while true.     */
     volatile bool    task_alive;         /**< Set on entry, cleared on exit.     */
 
-    /* ---- global streaming intent. usb_rtlsdr_start() latches this so a dongle
-     *      that enumerates LATER still auto-starts; each adopted device copies it
-     *      into its own want_stream at adopt time (legacy single-dongle behaviour
-     *      where start() before plug-in auto-starts on enumerate). -------------- */
+    /* A start before enumeration applies when the receiver is adopted. */
     volatile bool    want_stream_latched;
 
     /* ---- NEW_DEV queue (global; the task drains it into a free slot) ---- */
     volatile uint8_t pending_new_addr;   /**< NEW_DEV address awaiting open.     */
     volatile bool    have_pending_new;   /**< A NEW_DEV is queued for the task.   */
 
-    /* ---- async event callback (one sink; carries the device index) ---- */
-    usb_rtlsdr_event_cb_t event_cb;
-    void                 *event_ctx;
-
-    SemaphoreHandle_t lock;              /**< Guards EVERY slot's mutable fields.*/
+    SemaphoreHandle_t lock;              /**< Guards receiver state. */
     bool inited;                         /**< usb_rtlsdr_init() succeeded.       */
 } usb_rtlsdr_ctx_t;
 

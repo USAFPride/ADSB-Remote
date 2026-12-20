@@ -16,7 +16,7 @@
  *   (config_init() brings up NVS at boot), so it can be called after the rest of
  *   the firmware is alive without double-init faults.
  *
- * @par Core affinity (plan S2)
+ * @par Core affinity
  *   CORE 1 (housekeeping / connectivity). One-shot at start; the Wi-Fi driver
  *   runs its own tasks. Nothing here sits on the Core-0 DSP path.
  *

@@ -100,3 +100,17 @@ A working Beast connection does not establish MLAT qualification.
 - [MLAT runtime control](MLAT_RUNTIME_CONTROL.md)
 - [Live aircraft map](LIVE_AIRCRAFT_MAP.md)
 - [Serial diagnostics](../tools/bench/WIRE_CONTRACT.md)
+
+## DietPi feeder example
+
+A DietPi host runs Docker with readsb in Ultrafeeder and a separate PiAware container. ADSB-Remote initiates a TCP connection to the Beast **input** listener. The example uses documentation address `192.0.2.20` and an illustrative port mapping. Substitute an allowed private LAN endpoint or the configured WireGuard destination. The example address is intentionally unsuitable for deployment.
+
+```text
+P4 Beast client -> 192.0.2.20:30004 -> Ultrafeeder/readsb Beast input
+                                       readsb Beast output -> PiAware
+P4 feedback client -> 192.0.2.20:30016 -> optional PiAware status reader
+```
+
+Choose separate input and output listeners. For example, PiAware can consume the readsb Beast output at `ultrafeeder:30005` on a private Docker network when configured that way. Match actual container names and port mappings. Feed this receiver once and avoid loops or mixing unrelated sample clocks. Treat the feeder account, location and service credentials as private. The receiver does not need Docker access.
+
+Confirm incoming frames and aircraft in readsb first, then PiAware ingestion and service status. Check [feedback freshness](MLAT_FEEDBACK.md) separately. A working TCP feed alone cannot establish synchronization. A VPN interruption must never redirect either socket over plaintext LAN.

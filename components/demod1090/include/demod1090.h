@@ -1,14 +1,13 @@
 /**
  * @file    demod1090.h
- * @brief   1090ES demodulator — public contract (plan S4.2).
+ * @brief   1090ES demodulator — public contract.
  *
  * @details
  *   The Core-0 DSP front end. It computes magnitude from 8-bit I/Q (precomputed
  *   LUT), correlates the 8 us Mode-S preamble, PPM bit-slices candidates into
- *   56/112-bit frames, and hands them off. It does NO CRC, DF parse, CPR, or
- *   adsb_msg work — those belong to modes_decode (plan S4.3).
+ *   56/112-bit frames, validates parity and queues frames for decoding.
  *
- *   DATA FLOW (reconciled, plan S2):
+ *   DATA FLOW:
  *     usb_rtlsdr IQ ring  --(RingbufHandle_t)-->  demod1090  --(QueueHandle_t of
  *     modes_frame_t, by value)-->  modes_decode.
  *   `main` owns the queue and passes both handles to demod1090_start(); the
@@ -119,9 +118,6 @@ void demod1090_deinit(void);
 
 /** @brief Copy a snapshot of the DSP counters into @p out. */
 void demod1090_get_stats(demod1090_stats_t *out);
-
-/** @brief Zero all counters (e.g. at the start of a bench-test run). */
-void demod1090_reset_stats(void);
 
 #ifdef __cplusplus
 }

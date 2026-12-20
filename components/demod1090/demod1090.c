@@ -1,22 +1,16 @@
 /**
  * @file    demod1090.c
- * @brief   1090ES Mode-S demodulator front end (plan S4.2) — Core-0 DSP.
+ * @brief   1090ES Mode-S demodulator front end — Core-0 DSP.
  *
  * @details
  *   This is the real-time signal-processing stage of ADSBin. It pulls raw 8-bit
  *   I/Q blocks from usb_rtlsdr's ring, turns them into a magnitude envelope via
  *   a precomputed look-up table, hunts for the 8 µs Mode-S sync preamble,
  *   PPM-slices the bits that follow into a 56- or 112-bit candidate frame, and
- *   ships that frame BY VALUE to modes_decode. It does NO CRC, no DF parsing,
- *   no CPR — those live one stage downstream (plan S4.3).
- *
- *   WHY A LUT + CORRELATOR. At 2.4 Msps the magnitude of every sample would be
- *   a sqrt; precomputing all 65 536 (I,Q) results into a table turns the hot
- *   loop into a single load. The preamble detector and Manchester/PPM slicer
+ *   checks parity and queues validated frames for Core 1.
+ *   A folded magnitude table avoids per-sample square roots. The detector and slicer
  *   are adapted from Salvatore Sanfilippo's (antirez) dump1090, whose BSD
- *   2-clause notice is reproduced below — but generalised so they work at our
- *   2.4 Msps rate (fractional samples-per-bit) rather than dump1090's classic
- *   2.0 Msps where one bit is exactly two samples.
+ *   notice is reproduced below. Production uses 2 MS/s.
  *
  *   REAL-TIME CONTRACT. This task runs on Core 0 alongside the USB ingest and
  *   MUST NEVER block: it pops the ring with a bounded timeout, and when the
@@ -70,7 +64,6 @@
 #include "modes_validation.h"
 #include "demod_stream.h"
 #include "adsbin_types.h"
-#include "adsbin_err.h"
 
 /* Logging tag for this component. */
 static const char *TAG = "demod1090";
@@ -104,10 +97,7 @@ static demod1090_ctx_t s_ctx;
 #include "esp_timer.h"
 #endif
 
-/* ═══════════════════════════════════════════════════════════════════════════
- *  Stats helpers — every counter touch goes through the mutex so get_stats and
- *  reset_stats see a coherent picture. The hot loop only ever *increments*, so
- *  contention is negligible (the readers are the slow status task).
+/* Stats readers take the same mutex as writers.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /** @brief Take the stats lock (never from ISR; only task context here). */
@@ -226,8 +216,7 @@ static uint32_t block_to_magnitude(const uint8_t *iq, uint32_t n_bytes)
  *  guaranteed-quiet "valley" slots that separate them. A genuine preamble has
  *  high pulses and deep valleys; noise and continuous signals do not.
  *
- *  This is the dump1090 idea, but the slot centres are computed from the
- *  fractional samples-per-µs so it is correct at 2.4 Msps.
+ *  Timing offsets follow the selected sample rate.
  *
  *  @param m      magnitude buffer
  *  @param n      number of valid magnitude samples
@@ -279,8 +268,7 @@ static void emit_frame(const uint8_t *data, int len_bytes, uint8_t score,
     memcpy(f.data, data, (size_t)len_bytes);
     f.len_bytes      = (uint8_t)len_bytes;
     f.df             = (uint8_t)(data[0] >> 3);   /* precomputed downlink format */
-    f.preamble_score = score;
-    f.signal_level   = level;
+    (void)score;  /* The native replay probe records this value. */
     f.rx_time_us     = rx_time_us;
     f.beast_ticks    = beast_ticks;
     f.beast_clock_valid = beast_clock_valid;
@@ -314,7 +302,6 @@ static unsigned recovery_pressure; /* DSP-task owned, 0..2 */
 static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
                               int64_t block_t_us, uint32_t rate_hz,
                               uint64_t first_pair, bool sample_clock_valid,
-                              uint64_t cal_first_ticks, uint32_t cal_rate_sps,
                               bool continuous)
 {
     /* Magnitude samples spanned by a full preamble+long frame, by just the     */
@@ -477,18 +464,6 @@ static uint32_t process_magnitude(const uint16_t *m, uint32_t n,
             : (sample / rate_hz) * 12000000ULL +
               ((sample % rate_hz) * 12000000ULL) / rate_hz) & 0xFFFFFFFFFFFFULL;
         bool clock_valid = sample_clock_valid;
-#if defined(CONFIG_ADSBIN_MLAT_CALIBRATE_THROUGHPUT)
-        /* Rate snapshot is from the exact IQ block used for decoding.
-         * Until the first 10s calibration window completes, suppress ticks. */
-        clock_valid = sample_clock_valid && cal_rate_sps != 0;
-        if (clock_valid) {
-            beast_ticks = (cal_first_ticks +
-                ((uint64_t)j * 12000000ULL) / cal_rate_sps) & 0xFFFFFFFFFFFFULL;
-        }
-#else
-        (void)cal_first_ticks;
-        (void)cal_rate_sps;
-#endif
 
         uint8_t data[MODES_LONG_BYTES];
         bool primary_valid=false;
@@ -974,8 +949,6 @@ static void demod_task(void *arg)
         if (blk->stream_gap) demod_stream_reset(&stream_state);
         const uint64_t first_pair = blk->sample_index;
         const bool sample_clock_valid = blk->sample_clock_valid;
-        const uint64_t cal_first_ticks = blk->cal_beast_ticks;
-        const uint32_t cal_rate_sps = blk->cal_rate_sps;
 
         /* Detect a sequence gap: usb_rtlsdr bumps seq monotonically, so a jump */
         /* greater than 1 means it dropped block(s) into the ring overflow.     */
@@ -1025,7 +998,6 @@ static void demod_task(void *arg)
         uint32_t prof_c2 = esp_cpu_get_cycle_count();
 #endif
         if (n_samples) {
-#if !defined(CONFIG_ADSBIN_MLAT_CALIBRATE_THROUGHPUT)
             if (s_ctx.sample_rate_hz == 2000000u) {
                 if (!demod_stream_contiguous(
                         &stream_state, blk_seq,
@@ -1052,21 +1024,20 @@ static void demod_task(void *arg)
                 const uint32_t consumed = process_magnitude(
                     s_ctx.mag, total, origin_us,
                     s_ctx.sample_rate_hz, origin_pair,
-                    sample_clock_valid, 0, 0, true);
+                    sample_clock_valid, true);
 
                 demod_stream_save(
                     &stream_state, s_ctx.mag, total,
                     consumed, blk_seq, origin_pair,
                     origin_us, sample_clock_valid);
             } else
-#endif
             {
                 demod_stream_reset(&stream_state);
                 process_magnitude(
                     s_ctx.mag, n_samples, t_cap,
                     s_ctx.sample_rate_hz, first_pair,
                     sample_clock_valid,
-                    cal_first_ticks, cal_rate_sps, false);
+                    false);
             }
         } else {
             demod_stream_reset(&stream_state);
@@ -1283,12 +1254,5 @@ void demod1090_get_stats(demod1090_stats_t *out)
     /* Coherent snapshot under the same lock the hot loop uses to mutate.       */
     stats_lock();
     *out = s_ctx.stats;
-    stats_unlock();
-}
-
-void demod1090_reset_stats(void)
-{
-    stats_lock();
-    memset(&s_ctx.stats, 0, sizeof(s_ctx.stats));
     stats_unlock();
 }

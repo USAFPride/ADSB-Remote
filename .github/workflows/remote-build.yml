@@ -53,6 +53,8 @@ jobs:
           python3 tools/bench/native/run_stream_tests.py
           python3 tools/bench/native/run_unified_tests.py
           python3 tools/bench/native/run_position_tests.py
+          python3 tools/bench/native/run_receiver_tests.py
+          python3 tools/bench/native/run_policy_tests.py
           python3 tools/bench/native/run_beast_tests.py
           python3 tools/bench/native/replay_iq.py --self-test
           node tools/bench/native/test_rf_window.js

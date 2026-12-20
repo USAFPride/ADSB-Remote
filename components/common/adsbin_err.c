@@ -14,11 +14,6 @@ const char *adsbin_err_to_str(adsbin_err_t e)
     switch (e) {
         case ADSBIN_ERR_NO_DONGLE:     return "ADSBIN_ERR_NO_DONGLE";
         case ADSBIN_ERR_USB_STALL:     return "ADSBIN_ERR_USB_STALL";
-        case ADSBIN_ERR_RING_OVERFLOW: return "ADSBIN_ERR_RING_OVERFLOW";
-        case ADSBIN_ERR_BAD_CRC:       return "ADSBIN_ERR_BAD_CRC";
-        case ADSBIN_ERR_CPR_INCOMPLETE:return "ADSBIN_ERR_CPR_INCOMPLETE";
-        case ADSBIN_ERR_NO_RECEIVER_REF:    return "ADSBIN_ERR_NO_RECEIVER_REF";
-        case ADSBIN_ERR_TABLE_FULL:    return "ADSBIN_ERR_TABLE_FULL";
         default:                       return esp_err_to_name(e);
     }
 }

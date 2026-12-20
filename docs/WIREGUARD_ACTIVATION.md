@@ -164,40 +164,9 @@ state. Browser confirmation warns about losing the VPN when settings change.
 The local physical recovery path is still required. System UI can retrieve
 and download diagnostics; it clears diagnostic data on logout/session expiry.
 Reboot, response delivery, hosted C6 recovery, and endpoint auth require
-hardware validation. OTA and autonomous bounded event logging remain pending.
-
-## Stage 8: signed OTA foundation
-
-The optional ADSBIN_WEB_SIGNED_OTA flag requires IDF signature verification
-on update and rollback support. Default OFF. No unsigned upload endpoint.
-No signing keys, trust root, bootloader changes, eFuse operations or security
-configuration changes are provisioned by this commit. First establish a
-locally flashed, signed and confirmed baseline with a matching bootloader.
-Upload refuses a running slot not marked VALID (including a fresh serial
-flash without a valid OTA record), an already staged update or pending trial.
-Only an application image for the same project is accepted after IDF image
-and configured signature validation. Stream in 4 KiB chunks with incremental
-erase and 120s deadline; upload occupies the HTTP server task and flash
-operations can interrupt RF timing. No automatic reboot on upload.
-The trial starts a 10-minute timer after application startup; the operator
-must explicitly confirm after verifying remote access and receiver operation.
-An unconfirmed reset rolls back with a compatible bootloader; expiry requests
-rollback and reboot. This is not a watchdog for hangs before startup returns.
-Rollback does not restore NVS or C6 firmware; release compatibility and
-configuration migrations must be reviewed. Signed images alone do not prove
-the candidate implements the trial protocol. The previous slot is retained
-until a subsequent upload. Never deploy an untested image remotely.
-Build, signer provisioning, bootstrap procedure, power-loss, rejected image,
-timeout, rollback and full receiver regression tests remain outstanding.
+hardware validation. Web firmware management has been removed.
 
 ## Stage 9: integration review and reversible validation preparation
 
 Fixed persistent-key AES-GCM self-test nonce reuse, atomic restart claim,
-configuration JSON secret wiping and duplicate fields, and moved trial timer
-before app initialization. Rollback-marking failure now stops automatic
-restart and reports recovery needed. These changes do not implement encrypted
-NVS or end-to-end TLS. Added local build overlays for LAN, VPN and remote web
-on P4 rev3.2; no change to default silicon family. See WIREGUARD_VALIDATION.md.
-Hardware security, signing trust root/bootstrap and tests are still blocked
-on local device/toolchain validation. Existing CI targets obsolete branch;
-local builds are the initial gate. No eFuse or production changes.
+configuration JSON secret wiping and duplicate fields. See [profile validation](WIREGUARD_VALIDATION.md) and the [current hardware gates](HARDWARE_VALIDATION.md).

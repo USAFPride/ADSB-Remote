@@ -62,7 +62,7 @@ typedef enum {
     MODES_MSG_SURFACE_POS,   /**< TC 5-8 surface position.                     */
     MODES_MSG_AIRBORNE_POS,  /**< TC 9-18 airborne position (CPR).             */
     MODES_MSG_AIRBORNE_VEL,  /**< TC 19 airborne velocity.                     */
-    MODES_MSG_OPSTATUS,      /**< TC 31 operational status (NIC/NACp source).  */
+    MODES_MSG_OPSTATUS,      /**< TC 31 operational status.  */
 } modes_msg_kind_t;
 
 /** @brief Intermediate velocity result (folded into adsb_msg_t by the caller). */

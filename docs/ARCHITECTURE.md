@@ -1,8 +1,8 @@
 # Architecture
 
-For v1.0.0 the data path remains single-band and uses one USB SDR. The factory ESP32-C6 remains a Wi-Fi coprocessor. No C6 updater, second receiver, weather decoder or additional network service is part of these builds. The internal adsbin project name and persistent identifiers remain unchanged.
+The ESP32-P4 uses one USB SDR. The factory ESP32-C6 remains the Wi-Fi coprocessor. The internal adsbin project name and persistent identifiers remain unchanged.
 
-ADSB-Remote is a standalone ground-based 1090 MHz Mode S / ADS-B receiver, not an airborne GDL90/ForeFlight system. Target: Waveshare ESP32-P4-WIFI6-DEV-KIT, P4 rev 3.2 observed, 400 MHz, 16 MB flash and 32 MB PSRAM; onboard ESP32-C6 Wi-Fi via SDIO. Toolchain ESP-IDF 6.0.3, minimum P4 rev 3.01.
+ADSB-Remote is a ground-based 1090 MHz Mode S / ADS-B receiver. The Waveshare ESP32-P4-WIFI6-DEV-KIT has 16 MB flash and 32 MB PSRAM. The validated profiles use ESP-IDF 6.0.3, 400 MHz and minimum P4 revision 3.01. The observed board is revision 3.2.
 
 ```text
 Antenna -> RTL-SDR -> USB bulk IQ -> bounded IQ ring -> demodulation (core 0)
@@ -25,6 +25,10 @@ Downstream MLAT status -> authenticated-token feedback worker -> status display
 | Local dashboard | components/web_ui |
 | Host and native regression | tools/bench |
 | Build validation | tools/validation |
+
+The map copies its bounded display records through `traffic_iterate` under the traffic mutex. Rejected positions leave the last good fix and its age intact. Identity, altitude and liveness still merge. The DSP timestamps the original sample index at six ticks per pair modulo 2^48. Known disruptions invalidate the clock. USB throughput remains diagnostic only.
+
+The status task samples immediately and then once per second on Core 1. It protects the latest and peak temperatures with the existing spinlock. Warnings start at 80 °C, the critical latch trips at 95 °C and clears at 92 °C or below. A failed read logs a warning and preserves both values. Serial health still derives from the current temperature and SDR presence. No GPIO indicators or web firmware handlers are installed.
 
 Current stream: unsigned interleaved 8-bit IQ, 2 MS/s (4 MB/s), 16,384 pairs per block, nominal block duration 8.192 ms. USB and DSP must never wait for the network. Preserve original physical sample origin when recovering timing hypotheses; invalidate timestamps on known acquisition discontinuities according to existing policy. Downstream feeder performs submission and MLAT processing; ADSB-Remote does not independently compute network MLAT positions.
 
@@ -61,7 +65,7 @@ The maintenance build uses preemptive FreeRTOS at 1 kHz with time slicing and 25
 | Network | lwIP unpinned / 18, WireGuard 1 / 4 | TCP/IP callbacks and task notifications serialize tunnel operations. Short route critical sections and leases protect route state. Station retry/test/scan/provision workers run on 1 / 4. No network I/O on the decode offer path. |
 | HTTPD | 1 / 5 | One 12 KiB task, five-second send and receive timeouts per operation. HTTPD owns sessions, origin checks and rate limiting. Slow request reads or sends can delay later requests. |
 | Login verification | 1 / 1 | First valid-form login creates one persistent 8 KiB worker. One HTTPD async request, fixed 64-byte password slot, no backlog. Notifications hand off work. Completion is posted to HTTPD, then the worker releases the async request. |
-| Diagnostics and console | 1 / 2 | Separate tasks. Diagnostics use monotonic ten-second deadlines and at most 250 ms requested sleep slices. LED and temperature task runs at 1 / 1. Physical reset worker is 1 / 3 and reboot worker 1 / 4. OTA trial task is outside these builds. |
+| Diagnostics and console | 1 / 2 | Separate tasks. Diagnostics use monotonic ten-second deadlines and at most 250 ms requested sleep slices. Temperature task runs at 1 / 1. Physical reset worker is 1 / 3 and reboot worker 1 / 4. |
 
 ### Findings and limits
 
@@ -71,7 +75,7 @@ Other candidates include ingress bursts, scheduler or tick delays, shared hardwa
 
 ### Timing and counter interpretation
 
-- RF counters accumulate from startup or explicit stats reset. USB total blocks count successful ring deliveries. DSP drops estimate sequence gaps, so do not add them to USB drops as independent loss. USB callback gaps below 100 ms feed gap mean/maximum, larger gaps are counted separately. Sampled pre-stats time excludes lock and resubmit. Pressure means less than 65,536 free ring bytes after return, high pressure less than 32,768. Profiles fold every 128 blocks and can appear in a later window.
+- RF counters accumulate from startup. USB total blocks count successful ring deliveries. DSP drops estimate sequence gaps, so do not add them to USB drops as independent loss. USB callback gaps below 100 ms feed gap mean/maximum, larger gaps are counted separately. Sampled pre-stats time excludes lock and resubmit. Pressure means less than 65,536 free ring bytes after return, high pressure less than 32,768. Profiles fold every 128 blocks and can appear in a later window.
 - Validated counts precede the frame offer. Emitted counts successful sends. QDROP counts full-frame-queue rejections. Local drops refer only to failed message offers. Local ingest and aging maxima and sampled depth are exchanged once per diagnostic interval. Traffic and CPR counters are differenced. Counter snapshots across components are not transactional.
 - Beast sent counts complete encoded frames accepted by TCP writes, not downstream receipt. Dropped means a full sender queue. Offline includes disconnected offers and draining. Failed frames include encoding failures and unfinished batch members after write failure. Reconnects count successful connections after the first. Backpressure counts EAGAIN/EWOULDBLOCK occurrences. Queued and inflight are gauges. Socket error is the last recorded code, cleared on connect. The Debug report differences sent, dropped, offline, writes, batches, backpressure, partial writes, failed frames and reconnects. Existing depth, send-call duration, age and sender gap peaks are lifetime maxima, retained across reconnects and mode changes.
 - Beast age is capture-derived frame time through sender dequeue, including upstream delays. The origin uses USB callback time plus sample offsets, so it is approximate. Negative ages clamp to zero. It is independent of 12 MHz Beast timestamp generation. Sender gap spans connected loop starts, including the receive wait and prior batch work. Disconnects restart the loop clock. Peaks alone cannot date a stall.

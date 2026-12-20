@@ -1,6 +1,6 @@
 /**
  * @file    usb_rtlsdr.c
- * @brief   RTL-SDR USB-HS host driver (plan S4.1) — Core-0 IQ ingest.
+ * @brief   RTL-SDR USB-HS host driver — Core-0 IQ ingest.
  *
  * @details
  *   This is Stage-1 of the ADSBin pipeline. It brings up the ESP32-P4's USB 2.0
@@ -46,7 +46,7 @@ static usb_rtlsdr_ctx_t s_ctx;
 static uint32_t s_diag_urb_counter;
 
 /* How long the housekeeping task blocks in each host/client event pump before
- * looping to re-check its flags. Short enough that stop()/recovery is snappy. */
+ * looping to re-check its flags. Short enough that recovery is snappy. */
 #define RTLSDR_EVENT_WAIT_MS   20
 
 /* Bounded timeout for a single control transfer to complete (chip is local and
@@ -61,12 +61,12 @@ static uint32_t s_diag_urb_counter;
  *  Small locking + event helpers.
  *
  *  `lock` serialises every mutable field of EVERY device slot: config, stats, the
- *  device handles and the R820T2 shadow. There is exactly ONE lock for all slots.
+ *  device handles and the R820T2 shadow. There is exactly ONE lock for the receiver.
  *  The bulk completion only ever takes it for the short stats update; readers
  *  (get_status/get_stats) and the slow control path also take it.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/* The driver lock is RECURSIVE on purpose. The slow control path (start, stop)
+/* The driver lock is RECURSIVE on purpose. The slow control path (startup)
  * holds it while issuing control transfers, and issuing a control transfer
  * pumps usb_host_client_handle_events() — which can synchronously invoke the
  * bulk-IN completion callback on the SAME task. That callback also takes the
@@ -89,30 +89,6 @@ static inline void unlock(void)
     }
 }
 
-/**
- * @brief Fire the registered async lifecycle event, if any.
- *
- * @details
- *   Called only from the housekeeping task (never the bulk hot path), so it is
- *   safe for the callback to do light queue work. We snapshot the callback under
- *   the lock so a concurrent register_event_callback() cannot tear the pair.
- *   @p device_index identifies the receiver slot (0).
- */
-static void emit_event(int device_index, usb_rtlsdr_event_id_t ev)
-{
-    usb_rtlsdr_event_cb_t cb;
-    void                 *ctx;
-
-    lock();
-    cb  = s_ctx.event_cb;
-    ctx = s_ctx.event_ctx;
-    unlock();
-
-    if (cb) {
-        cb(ev, device_index, ctx);
-    }
-}
-
 /** @brief Record the device's last non-fatal error for get_status (locked). */
 static void set_last_error(usb_rtlsdr_dev_t *d, esp_err_t e)
 {
@@ -126,7 +102,7 @@ static void set_last_error(usb_rtlsdr_dev_t *d, esp_err_t e)
  *
  *  Each device owns ONE reusable EP0 control transfer and a completion flag the
  *  control callback raises when the transfer finishes. Because all control I/O is
- *  serialised by `lock` (only the slow start/stop paths issue it), one
+ *  serialised by `lock` (only the slow startup paths issue it), one
  *  shared transfer PER DEVICE is sufficient and avoids per-call allocation. The
  *  transfer's `context` carries the owning `usb_rtlsdr_dev_t*` so the callback can
  *  raise the right device's flag.
@@ -357,7 +333,7 @@ static esp_err_t ctrl_xfer(usb_rtlsdr_dev_t *d, uint8_t bmReqType, uint8_t bRequ
  * sequence and the SDR never streamed (BLK=0). Retrying each individual register
  * access a few times absorbs those transient faults — every register touch goes
  * through rtl_write_reg, so this one spot hardens the whole bring-up.
- * Only the cold start/stop/config paths hit this; the hot IQ path never does.
+ * Only the cold startup/configuration paths hit this; the hot IQ path never does.
  */
 #define RTLSDR_REG_RETRIES   4
 
@@ -658,7 +634,7 @@ static esp_err_t r820t_set_pll(usb_rtlsdr_dev_t *d, uint32_t lo_hz)
  *  R820T2 gain.
  *
  *  ADS-B wants the tuner pinned at high fixed gain with all AGC loops off
- *  (plan S5.3). The three gain stages are LNA (reg 0x05), mixer (reg 0x07) and
+ * . The three gain stages are LNA (reg 0x05), mixer (reg 0x07) and
  *  VGA/IF (reg 0x0C). The low nibble of each is the gain step; the high nibble
  *  selects manual vs auto. We translate the requested tenths-of-dB into the
  *  per-stage steps that approximate it, defaulting to maximum for 49.6 dB.
@@ -973,7 +949,7 @@ static esp_err_t configure_frequency_locked(usb_rtlsdr_dev_t *d)
     d->pll_locked = false;
     /* Apply the ppm correction: a positive ppm means the crystal runs fast, so
      * we ask the LO for a slightly higher frequency to compensate. */
-    int64_t f = (int64_t)d->center_freq_hz;
+    int64_t f = (int64_t)ADSB_CENTER_FREQ_HZ;
     f += (f * d->freq_correction_ppm) / 1000000;
     /* Low-IF: LO = centre + 3.57 MHz; the demod NCO down-converts it to baseband
      * (see rtl_set_if_freq). Offset-tuning keeps the carrier off the DC spike. */
@@ -1002,7 +978,7 @@ static esp_err_t configure_gain_locked(usb_rtlsdr_dev_t *d)
 /** @brief Drive the antenna-port bias-tee GPIO to the current state (locked). */
 static esp_err_t configure_bias_tee_locked(usb_rtlsdr_dev_t *d)
 {
-    /* GPIO0 high feeds 4.5 V to an external LNA; low disconnects it (S8). */
+    /* GPIO0 high feeds 4.5 V to an external LNA; low disconnects it. */
     uint16_t gpo = d->bias_tee_enable ? RTL_GPIO_BIAS_TEE : 0x00;
     return rtl_write_reg(d, RTL_SYS_GPO, RTL_BLK_SYS, gpo, 1);
 }
@@ -1018,6 +994,13 @@ static esp_err_t configure_bias_tee_locked(usb_rtlsdr_dev_t *d)
  *  its device via the `d` stashed in usb_transfer_t.context at alloc time.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
+static void mark_stream_gap(usb_rtlsdr_dev_t *d)
+{
+    d->mlat_clock_invalid = true;
+    d->gap_pending = true;
+    d->have_i = false;
+}
+
 /**
  * @brief Push one IQ chunk into the device's owned ring as a self-describing block.
  *
@@ -1030,61 +1013,6 @@ static esp_err_t configure_bias_tee_locked(usb_rtlsdr_dev_t *d)
  *
  * @return true if the block was enqueued; false if dropped (ring full).
  */
-/* Split conversion prevents multiplication overflow at long uptimes. */
-#if defined(CONFIG_ADSBIN_MLAT_CALIBRATE_THROUGHPUT)
-static uint64_t mlat_cal_delta_ticks(uint64_t sample_pairs, uint32_t rate)
-{
-    return (sample_pairs / rate) * 12000000ULL
-         + ((sample_pairs % rate) * 12000000ULL) / rate;
-}
-
-/* Called only from the USB host client task, once per completed URB.
- * Rate measurement uses all delivered IQ pairs, including ring-overflow drops.
- * Reanchor the piecewise clock BEFORE changing the rate, so updates cannot
- * jump backwards or forwards. This approximates wall time, NOT RF-time proof. */
-static void mlat_cal_update(usb_rtlsdr_dev_t *d, int64_t now)
-{
-    if (d->mlat_cal_window_us == 0) {
-        d->mlat_cal_window_us = now;
-        d->mlat_cal_window_sample = d->mlat_sample_index;
-        return;
-    }
-    const int64_t dt = now - d->mlat_cal_window_us;
-    if (dt < 10000000LL) return; /* Ten-second observation window. */
-    const uint64_t ds = d->mlat_sample_index - d->mlat_cal_window_sample;
-    const uint64_t observed = (ds * 1000000ULL) / (uint64_t)dt;
-    d->mlat_cal_window_us = now;
-    d->mlat_cal_window_sample = d->mlat_sample_index;
-    if (observed < 1500000ULL || observed > 2100000ULL) {
-        /* A stalled USB stream is not a legitimate clock calibration point. */
-        return;
-    }
-    uint32_t next = (uint32_t)observed;
-    if (d->mlat_cal_rate_sps != 0) {
-        const uint64_t progressed = d->mlat_sample_index - d->mlat_cal_anchor_sample;
-        d->mlat_cal_anchor_ticks += mlat_cal_delta_ticks(progressed, d->mlat_cal_rate_sps);
-        d->mlat_cal_anchor_sample = d->mlat_sample_index;
-        /* EMA alpha = 1/4; first valid observation initializes immediately. */
-        next = (uint32_t)(((uint64_t)d->mlat_cal_rate_sps * 3ULL + next) / 4ULL);
-    } else {
-        d->mlat_cal_anchor_sample = d->mlat_sample_index;
-        /* Match the raw sample-count Beast clock at the first calibration,
-         * so timestamps never jump between raw and calibrated test modes. */
-        d->mlat_cal_anchor_ticks =
-            mlat_cal_delta_ticks(d->mlat_sample_index, d->sample_rate_sps);
-    }
-    d->mlat_cal_rate_sps = next;
-    d->stats.mlat_cal_rate_sps = next;
-}
-#endif
-
-static void mark_stream_gap(usb_rtlsdr_dev_t *d)
-{
-    d->mlat_clock_invalid = true;
-    d->gap_pending = true;
-    d->have_i = false;
-}
-
 static bool push_iq_block(usb_rtlsdr_dev_t *d, const uint8_t *src, uint32_t n_bytes,
                           int64_t t_cap, uint64_t sample_index, bool prepend_i)
 {
@@ -1110,16 +1038,6 @@ static bool push_iq_block(usb_rtlsdr_dev_t *d, const uint8_t *src, uint32_t n_by
     blk->sample_index = sample_index;
     blk->sample_clock_valid = !d->mlat_clock_invalid;
     blk->stream_gap = d->gap_pending;
-    blk->cal_beast_ticks = 0;
-    blk->cal_rate_sps = 0;
-#if defined(CONFIG_ADSBIN_MLAT_CALIBRATE_THROUGHPUT)
-    if (d->mlat_cal_rate_sps && !d->mlat_clock_invalid) {
-        blk->cal_rate_sps = d->mlat_cal_rate_sps;
-        blk->cal_beast_ticks = d->mlat_cal_anchor_ticks +
-            mlat_cal_delta_ticks(sample_index - d->mlat_cal_anchor_sample,
-                                 d->mlat_cal_rate_sps);
-    }
-#endif
 
     /* Copy the raw IQ in right after the header (this is the borrowed buffer the
      * consumer reads, valid until it returns the item). */
@@ -1180,9 +1098,6 @@ static void bulk_in_cb(usb_transfer_t *xfer)
         uint64_t delivered_here = 0;   /* blocks that made it into the ring.      */
         uint64_t bytes_here     = 0;   /* IQ bytes actually delivered to the ring.*/
 
-#if defined(CONFIG_ADSBIN_MLAT_CALIBRATE_THROUGHPUT)
-        mlat_cal_update(d, now);
-#endif
         /* A short transfer can split an IQ pair. Keep only the unpaired
          * byte, never a DMA pointer. Consume both bytes even on overflow. */
         if (len > RTLSDR_URB_SIZE || len > (uint32_t)xfer->num_bytes) {
@@ -1291,15 +1206,6 @@ static void bulk_in_cb(usb_transfer_t *xfer)
         }
         unlock();
 
-        /* If we dropped anything this URB, nudge the housekeeping task to fire a
-         * single OVERFLOW event (it debounces; we never call the cb from here). */
-        if (dropped_here) {
-            /* Notify the task via its handle; the task emits the event so the
-             * callback never runs on the hot path. */
-            if (s_ctx.task) {
-                xTaskNotify(s_ctx.task, 0, eNoAction);
-            }
-        }
         break;
     }
 
@@ -1352,7 +1258,7 @@ static void bulk_in_cb(usb_transfer_t *xfer)
 
     esp_err_t err = usb_host_transfer_submit(xfer);
     if (err == ESP_OK) {
-        /* Queue the second URB only after the first full completion (1090 slot). */
+        /* Queue the second URB only after the first full completion. */
         if (d == &s_ctx.dev[0] &&
             probe_ready &&
             !d->pipe_probe_attempted &&
@@ -1535,7 +1441,7 @@ static bool is_supported_dongle(uint16_t vid, uint16_t pid)
  *
  * @details
  *   Claims interface 0 / alt 0 and locates its bulk-IN endpoint (the DVB-T data
- *   pipe we repurpose for raw IQ). Fills d->bulk_ep / bulk_mps. The endpoint
+ *   pipe we repurpose for raw IQ). Fills d->bulk_ep. The endpoint
  *   address is verified against the descriptor rather than trusting 0x81 blindly.
  */
 static esp_err_t find_and_claim_bulk(usb_rtlsdr_dev_t *d)
@@ -1557,7 +1463,6 @@ static esp_err_t find_and_claim_bulk(usb_rtlsdr_dev_t *d)
 
     /* Walk the interface's endpoints for the bulk-IN one. */
     d->bulk_ep  = 0;
-    d->bulk_mps = 0;
     for (int e = 0; e < intf->bNumEndpoints; e++) {
         int ep_off = offset;
         const usb_ep_desc_t *ep =
@@ -1570,7 +1475,6 @@ static esp_err_t find_and_claim_bulk(usb_rtlsdr_dev_t *d)
                            == USB_BM_ATTRIBUTES_XFER_BULK;
         if (is_in && is_bulk) {
             d->bulk_ep  = ep->bEndpointAddress;
-            d->bulk_mps = USB_EP_DESC_GET_MPS(ep);
             break;
         }
     }
@@ -1594,9 +1498,7 @@ static esp_err_t find_and_claim_bulk(usb_rtlsdr_dev_t *d)
  *        probe the tuner.
  *
  * @details
- *   Opens the device, allocates the device's shared control transfer, parses
- *   identity strings, claims the bulk interface, and probes the R820T2 chip id so
- *   ::usb_rtlsdr_device_info_t.tuner is honest. Leaves the device OPEN_IDLE.
+ *   Claim the bulk interface and retain the original baseband and tuner probe.
  */
 static esp_err_t open_device(usb_rtlsdr_dev_t *d, uint8_t addr)
 {
@@ -1605,7 +1507,6 @@ static esp_err_t open_device(usb_rtlsdr_dev_t *d, uint8_t addr)
         ESP_LOGE(TAG, "device_open(%u) failed: %s", addr, esp_err_to_name(err));
         return err;
     }
-    d->dev_addr = addr;
 
     /* Allocate the reusable EP0 control transfer (setup + small data) and stamp
      * its context with this device so ctrl_xfer_cb can raise the right flag. */
@@ -1617,17 +1518,12 @@ static esp_err_t open_device(usb_rtlsdr_dev_t *d, uint8_t addr)
     }
     d->ctrl_xfer->context = d;
 
-    /* Read the device descriptor for VID/PID and string indices. */
+    /* Read the device descriptor for VID/PID. */
     const usb_device_desc_t *dd = NULL;
     err = usb_host_get_device_descriptor(d->dev, &dd);
     if (err != ESP_OK || !dd) {
         return (err != ESP_OK) ? err : ESP_FAIL;
     }
-
-    memset(&d->info, 0, sizeof(d->info));
-    d->info.vid = dd->idVendor;
-    d->info.pid = dd->idProduct;
-    d->info.has_bias_tee = true;     /* GPIO0 bias-tee is wired on our HW.    */
 
     /* Read the device's parent hub PORT number — a stable physical identifier
      * (which socket the stick is plugged into), unlike the volatile bus address.
@@ -1693,16 +1589,11 @@ static esp_err_t open_device(usb_rtlsdr_dev_t *d, uint8_t addr)
             r820t_read(d, R820T_REG_CHIPID, &id);   /* best-effort id read.       */
         }
         rtl_i2c_repeater(d, false);
-        /* The R820T2 returns a stable id pattern; treat any successful bus read
-         * as R820T2 (the family we support). If the bus failed, mark UNKNOWN. */
-        d->info.tuner = (err == ESP_OK) ? USB_RTLSDR_TUNER_R820T2
-                                        : USB_RTLSDR_TUNER_UNKNOWN;
-        (void)id;
     }
 
     d->state = USB_RTLSDR_STATE_OPEN_IDLE;
     ESP_LOGI(TAG, "opened RTL-SDR[%d] %04x:%04x",
-             d->index, d->info.vid, d->info.pid);
+             d->index, dd->idVendor, dd->idProduct);
     return ESP_OK;
 }
 
@@ -1722,13 +1613,12 @@ static void close_device(usb_rtlsdr_dev_t *d)
         }
         usb_host_device_close(s_ctx.client, d->dev);
         d->dev      = NULL;
-        d->dev_addr = 0;
         d->bulk_ep  = 0;
     }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- *  Start/stop streaming (internal, called under `lock`).
+ *  Start streaming (internal, called under `lock`).
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /** @brief Configure the tuner + demod for the device's stream config and arm IQ.*/
@@ -1754,7 +1644,7 @@ static esp_err_t start_streaming_locked(usb_rtlsdr_dev_t *d)
     if (err != ESP_OK) { ESP_LOGE(TAG, "stream[%d] FAIL @r820t_init: %s", d->index, esp_err_to_name(err)); return err; }
 
     /* 3) Sample rate, then frequency, then gain, then bias-tee. */
-    err = rtl_set_sample_rate(d, d->sample_rate_sps);
+    err = rtl_set_sample_rate(d, ADSB_SAMPLE_RATE_HZ);
     if (err == ESP_OK) err = configure_frequency_locked(d);
     if (err == ESP_OK) err = configure_gain_locked(d);
     if (err == ESP_OK) err = configure_bias_tee_locked(d);
@@ -1797,24 +1687,9 @@ static esp_err_t start_streaming_locked(usb_rtlsdr_dev_t *d)
 
     d->state = USB_RTLSDR_STATE_STREAMING;
     ESP_LOGI(TAG, "streaming[%d]: %u sps @ %u Hz, gain %d (mode %d)",
-             d->index, d->sample_rate_sps, d->center_freq_hz,
+             d->index, ADSB_SAMPLE_RATE_HZ, ADSB_CENTER_FREQ_HZ,
              d->gain_tenth_db, (int)d->gain_mode);
     return ESP_OK;
-}
-
-/** @brief Halt bulk-IN, retire URBs, leave the device open. */
-static void stop_streaming_locked(usb_rtlsdr_dev_t *d)
-{
-    if (d->state != USB_RTLSDR_STATE_STREAMING) {
-        return;
-    }
-    d->want_stream = false;
-    mark_stream_gap(d); /* An SDR restart breaks sample continuity. */
-    d->do_restream = false;   /* a stop supersedes any pending light-restream */
-    cancel_urbs(d);
-    d->state = (d->dev) ? USB_RTLSDR_STATE_OPEN_IDLE
-                        : USB_RTLSDR_STATE_NO_DEVICE;
-    ESP_LOGI(TAG, "streaming[%d] stopped", d->index);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -1859,7 +1734,7 @@ static void client_event_cb(const usb_host_client_event_msg_t *msg, void *arg)
  *
  * @details
  *   Reads the candidate's device descriptor (a transient open to peek VID/PID),
- *   and if it matches our family, adopts it into the first free slot. The receiver uses 1090 MHz and
+ *   and if it matches our family, adopts it into the receiver slot. The receiver uses 1090 MHz and
  *   if the global streaming intent is latched the slot is started immediately.
  */
 static void task_try_open_pending(void)
@@ -1868,7 +1743,7 @@ static void task_try_open_pending(void)
         return;
     }
 
-    /* Find the first free slot. If none, the queue is moot — clear it and bail. */
+    /* Find the receiver slot. If none, the queue is moot — clear it and bail. */
     usb_rtlsdr_dev_t *d = NULL;
     for (int i = 0; i < (int)RTLSDR_MAX_DEVICES; i++) {
         if (!s_ctx.dev[i].in_use) {
@@ -1925,15 +1800,11 @@ static void task_try_open_pending(void)
     d->in_use      = true;
     d->want_stream = s_ctx.want_stream_latched;
 
-    /* CONNECTED first, then auto-start streaming if intent is latched. */
-    emit_event(d->index, USB_RTLSDR_EVENT_CONNECTED);
     if (d->want_stream) {
         lock();
         esp_err_t serr = start_streaming_locked(d);
         unlock();
-        if (serr == ESP_OK) {
-            emit_event(d->index, USB_RTLSDR_EVENT_STREAM_STARTED);
-        } else {
+        if (serr != ESP_OK) {
             set_last_error(d, serr);
         }
     }
@@ -1942,7 +1813,7 @@ static void task_try_open_pending(void)
 /**
  * @brief Tear down any device flagged for recovery and (optionally) re-latch its
  *        streaming intent so a replug auto-restarts. Runs in the housekeeping
- *        task only. Iterates all slots; recovering slot i never touches slot j.
+ *        task only.
  */
 static void task_do_recovery(void)
 {
@@ -2005,7 +1876,6 @@ static void task_do_recovery(void)
         bool was_streaming = (d->state == USB_RTLSDR_STATE_STREAMING) || d->want_stream;
 
         d->state = USB_RTLSDR_STATE_RECOVERING;
-        emit_event(d->index, USB_RTLSDR_EVENT_USB_STALL);
 
         lock();
         /* Retire URBs + close the (possibly-dead) device — all keyed off d so we
@@ -2020,14 +1890,11 @@ static void task_do_recovery(void)
         d->in_use = false;
         unlock();
 
-        emit_event(d->index, USB_RTLSDR_EVENT_DISCONNECTED);
-
         /* If auto-recover is on, re-latch the streaming intent so the next
          * NEW_DEV (from a re-plug or stack re-enumeration) auto-starts the bulk
          * path. The re-adopted slot copies this from want_stream when it opens. */
         if (s_ctx.auto_recover) {
             d->want_stream = was_streaming;
-            emit_event(d->index, USB_RTLSDR_EVENT_RECOVERED);
         }
     }
 }
@@ -2036,7 +1903,7 @@ static void task_do_recovery(void)
  * @brief Apply one device's deferred runtime-config requests on the usb_task.
  *
  * @details
- *   This is where Core-1 start/stop requests actually reach the chip — on
+ *   This is where Core-1 start requests actually reach the chip — on
  *   the one task that owns the USB client event loop. Each dirty flag is cleared
  *   under the lock and the matching chip write is performed (only if the device
  *   is open). Failures are recorded in last_error rather than propagated, since
@@ -2049,19 +1916,8 @@ static void apply_device_config(usb_rtlsdr_dev_t *d)
      * lands mid-apply simply re-arms for the next pass. */
     lock();
     bool d_start = d->cfg_dirty_start; d->cfg_dirty_start = false;
-    bool d_stop  = d->cfg_dirty_stop;  d->cfg_dirty_stop  = false;
     bool have_dev = (d->dev != NULL);
     unlock();
-
-    /* Stop takes priority — if both were requested, the latest intent wins. */
-    if (d_stop) {
-        lock();
-        d->want_stream = false;
-        stop_streaming_locked(d);
-        unlock();
-        emit_event(d->index, USB_RTLSDR_EVENT_STREAM_STOPPED);
-        return;     /* nothing else makes sense after a stop this pass.         */
-    }
 
     /* Start: latch the intent; if a device is already open, arm streaming now.
      * Otherwise the open path will auto-start when the dongle enumerates. */
@@ -2070,9 +1926,7 @@ static void apply_device_config(usb_rtlsdr_dev_t *d)
         d->want_stream = true;
         esp_err_t err = have_dev ? start_streaming_locked(d) : ESP_OK;
         unlock();
-        if (err == ESP_OK && d->state == USB_RTLSDR_STATE_STREAMING) {
-            emit_event(d->index, USB_RTLSDR_EVENT_STREAM_STARTED);
-        } else if (err != ESP_OK) {
+        if (err != ESP_OK) {
             set_last_error(d, err);
         }
     }
@@ -2080,20 +1934,11 @@ static void apply_device_config(usb_rtlsdr_dev_t *d)
 }
 
 /**
- * @brief Apply deferred config across every device slot.
- *
- * @details
- *   A device that is in_use OR still has its start dirty-bit pending (legacy
- *   start() before any dongle enumerated sets dev0's cfg_dirty_start) gets
- *   serviced. Servicing an empty slot is harmless — apply_device_config short-
- *   circuits the retunes when no device is open — but we still need to run it so
- *   a pending start latches want_stream on dev0 even before a dongle is present.
+ * @brief Honor pending start even when the receiver has yet to enumerate.
  */
 static void task_apply_config(void)
 {
-    for (int i = 0; i < (int)RTLSDR_MAX_DEVICES; i++) {
-        apply_device_config(&s_ctx.dev[i]);
-    }
+    apply_device_config(&s_ctx.dev[0]);
 }
 
 /**
@@ -2102,20 +1947,14 @@ static void task_apply_config(void)
  * @details
  *   Pumps the USB host library + our client event loops, services queued
  *   NEW_DEV/DEV_GONE, applies deferred runtime-config requests, runs
- *   stall/disconnect recovery, and emits debounced OVERFLOW events when the hot
- *   path notifies it. It NEVER touches the bulk payload — that is the completion
- *   callback's job. This is the ONLY task that issues control transfers.
+ *   stall/disconnect recovery and checks stream progress.
+ *   Only this task issues control transfers.
  */
 static void usb_task(void *arg)
 {
     (void)arg;
     s_ctx.task_alive = true;
     ESP_LOGI(TAG, "usb task up on core %d", (int)xPortGetCoreID());
-
-    /* Debounce window so a burst of per-URB overflow notifications collapses to
-     * one OVERFLOW event per ~200 ms. */
-    int64_t last_overflow_evt = 0;
-    uint64_t last_drops_seen  = 0;
 
     /* ── Stream-progress watchdog state ──────────────────────────────────────
      * A SILENT bulk stall (the URB stays "in flight" but its completion interrupt
@@ -2137,32 +1976,15 @@ static void usb_task(void *arg)
         usb_host_lib_handle_events(0, &flags);
         usb_host_client_handle_events(s_ctx.client, pdMS_TO_TICKS(RTLSDR_EVENT_WAIT_MS));
 
-        /* Consume any hot-path notification (overflow/stall nudge). Non-blocking.*/
+        /* Consume pending recovery or start notifications without waiting. */
         ulTaskNotifyTake(pdTRUE, 0);
 
-        /* Act on queued lifecycle work, then apply any deferred config. These
-         * iterate every device slot internally. */
+        /* Act on queued lifecycle work, then apply any deferred config. */
         task_do_recovery();
         task_try_open_pending();
         task_apply_config();
 
-        /* Debounced OVERFLOW event from the hot path's drop counter. Aggregate
-         * drops across all in-use devices so a burst on either dongle collapses
-         * to a single OVERFLOW event. */
-        lock();
-        uint64_t drops = 0;
-        for (int i = 0; i < (int)RTLSDR_MAX_DEVICES; i++) {
-            drops += s_ctx.dev[i].stats.overflow_drops;
-        }
-        unlock();
         int64_t now = adsbin_now_us();
-        if (drops > last_drops_seen && (now - last_overflow_evt) > 200000) {
-            last_overflow_evt = now;
-            last_drops_seen   = drops;
-            /* The aggregate event is not slot-specific; report slot 0. */
-            emit_event(0, USB_RTLSDR_EVENT_OVERFLOW);
-        }
-
         /* ── Stream-progress watchdog ────────────────────────────────────────
          * Catch a SILENT bulk stall (URB stuck in flight, completion IRQ stopped)
          * that the callback-based recovery can never see. For each device that is
@@ -2216,7 +2038,7 @@ static void usb_task(void *arg)
  * @brief Seed one device slot's defaults at init.
  *
  * @details
- *   Sets the receiver index, stream frequency, sample rate, gain, PPM and bias
+ *   Sets the receiver index, gain, PPM and bias
  *   defaults. The IQ ring is allocated during driver initialization.
  */
 static void seed_device_defaults(usb_rtlsdr_dev_t *d, int index)
@@ -2224,8 +2046,6 @@ static void seed_device_defaults(usb_rtlsdr_dev_t *d, int index)
     d->index = index;
 
     /* Initialize the 1090 MHz receiver stream configuration. */
-    d->center_freq_hz      = ADSB_CENTER_FREQ_HZ;
-    d->sample_rate_sps     = ADSB_SAMPLE_RATE_HZ;
     d->gain_mode           = USB_RTLSDR_GAIN_MANUAL_FIXED;
     d->gain_tenth_db       = 496;
     d->freq_correction_ppm = 0;
@@ -2273,8 +2093,8 @@ esp_err_t usb_rtlsdr_init(const usb_rtlsdr_config_t *cfg)
         seed_device_defaults(&s_ctx.dev[i], i);
     }
 
-    /* Driver lock (serialises config / stats / handles / control bus for ALL
-     * slots). Recursive so the control path can hold it while the event pump
+    /* The recursive lock protects state while the event pump
+     * runs during control transfers and potentially
      * re-enters via the bulk completion callback on the same task — see lock(). */
     s_ctx.lock = xSemaphoreCreateRecursiveMutex();
     if (!s_ctx.lock) {
@@ -2299,7 +2119,7 @@ esp_err_t usb_rtlsdr_init(const usb_rtlsdr_config_t *cfg)
     }
 
     /* Install the USB Host stack. root_port_unpowered=false => the stack drives
-     * VBUS for us (host mode powers the dongle, plan S0). */
+     * VBUS for us (host mode powers the dongle). */
     usb_host_config_t host_cfg = {
         .skip_phy_setup      = false,
         .root_port_unpowered = false,
@@ -2410,8 +2230,6 @@ esp_err_t usb_rtlsdr_deinit(void)
     return ESP_OK;
 }
 
-/* kick_task() is defined further down with the deferred-config helpers, but the
- * start/stop entry points above it are the first callers — declare it here. */
 static inline void kick_task(void);
 
 esp_err_t usb_rtlsdr_start(const usb_rtlsdr_stream_config_t *stream_cfg)
@@ -2420,17 +2238,9 @@ esp_err_t usb_rtlsdr_start(const usb_rtlsdr_stream_config_t *stream_cfg)
         return ESP_ERR_INVALID_STATE;
     }
 
-    /* Legacy device-0 (1090) shim. Resolve the per-stream config into device 0
-     * (defaults for zero fields) so an explicit start() with a 1090 cfg still
-     * configures dev0 exactly as the single-dongle build did. The stream_cfg's
-     * device_index is ignored — the receiver uses 1090 MHz. */
     usb_rtlsdr_dev_t *d0 = &s_ctx.dev[0];
     lock();
     if (stream_cfg) {
-        d0->center_freq_hz      = stream_cfg->center_freq_hz  ? stream_cfg->center_freq_hz
-                                                              : ADSB_CENTER_FREQ_HZ;
-        d0->sample_rate_sps     = stream_cfg->sample_rate_sps ? stream_cfg->sample_rate_sps
-                                                              : ADSB_SAMPLE_RATE_HZ;
         d0->gain_mode           = stream_cfg->gain_mode;
         d0->gain_tenth_db       = stream_cfg->gain_tenth_db ? stream_cfg->gain_tenth_db : 496;
         d0->freq_correction_ppm = stream_cfg->freq_correction_ppm;
@@ -2447,7 +2257,6 @@ esp_err_t usb_rtlsdr_start(const usb_rtlsdr_stream_config_t *stream_cfg)
     s_ctx.want_stream_latched = true;
     d0->want_stream     = true;
     d0->cfg_dirty_start = true;
-    d0->cfg_dirty_stop  = false;
     unlock();
 
     kick_task();
@@ -2455,140 +2264,15 @@ esp_err_t usb_rtlsdr_start(const usb_rtlsdr_stream_config_t *stream_cfg)
     return ESP_OK;
 }
 
-esp_err_t usb_rtlsdr_stop(void)
-{
-    if (!s_ctx.inited) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    /* Legacy device-0 stop. Clear the global intent and stop dev0. Defer the
-     * actual bulk-IN teardown to the usb_task (it owns the client event loop the
-     * cancellation pumps). Clearing want_stream immediately also makes the
-     * hot-path completion stop re-arming right away. */
-    usb_rtlsdr_dev_t *d0 = &s_ctx.dev[0];
-    lock();
-    s_ctx.want_stream_latched = false;
-    d0->want_stream     = false;
-    d0->cfg_dirty_stop  = true;
-    d0->cfg_dirty_start = false;
-    unlock();
-    kick_task();
-    return ESP_OK;
-}
-
 RingbufHandle_t usb_rtlsdr_get_iq_ring(void)
 {
-    /* Device 0 (the 1090 slot) ring; valid after init, NULL otherwise. */
     return s_ctx.inited ? s_ctx.dev[0].iq_ring : NULL;
 }
 
 
 int usb_rtlsdr_active_count(void)
 {
-    if (!s_ctx.inited) {
-        return 0;
-    }
-    int n = 0;
-    for (int i = 0; i < (int)RTLSDR_MAX_DEVICES; i++) {
-        if (s_ctx.dev[i].in_use) {
-            n++;
-        }
-    }
-    return n;
-}
-
-esp_err_t usb_rtlsdr_start_index(int idx, const usb_rtlsdr_stream_config_t *cfg)
-{
-    if (!s_ctx.inited) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    if (idx < 0 || idx >= (int)RTLSDR_MAX_DEVICES) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    /* Store cfg into the target slot, latch ITS streaming intent + start bit. The
-     * GLOBAL latch is also raised so a not-yet-enumerated dongle still auto-starts
-     * when it appears. Stream settings that
-     * matter (gain/ppm/bias) are applied to this slot. */
-    usb_rtlsdr_dev_t *d = &s_ctx.dev[idx];
-    lock();
-    if (cfg) {
-        d->center_freq_hz      = cfg->center_freq_hz  ? cfg->center_freq_hz  : d->center_freq_hz;
-        d->sample_rate_sps     = cfg->sample_rate_sps ? cfg->sample_rate_sps : d->sample_rate_sps;
-        d->gain_mode           = cfg->gain_mode;
-        d->gain_tenth_db       = cfg->gain_tenth_db ? cfg->gain_tenth_db : 496;
-        d->freq_correction_ppm = cfg->freq_correction_ppm;
-        d->bias_tee_enable     = cfg->bias_tee_enable;
-    }
-    s_ctx.want_stream_latched = true;
-    d->want_stream     = true;
-    d->cfg_dirty_start = true;
-    d->cfg_dirty_stop  = false;
-    unlock();
-
-    kick_task();
-    return ESP_OK;
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
- *  Public API — discovery / identity.
- * ═══════════════════════════════════════════════════════════════════════════ */
-
-int usb_rtlsdr_count(void)
-{
-    if (!s_ctx.inited) {
-        return -1;
-    }
-
-    /* Ask the host stack for the current device address list, then count the
-     * ones whose descriptor matches our supported family. Scans the BUS — not
-     * the adopted slots (see usb_rtlsdr_active_count for that). */
-    uint8_t addrs[16];
-    int num = 0;
-    if (usb_host_device_addr_list_fill(sizeof(addrs), addrs, &num) != ESP_OK) {
-        return -1;
-    }
-
-    int matches = 0;
-    for (int i = 0; i < num; i++) {
-        usb_device_handle_t h = NULL;
-        if (usb_host_device_open(s_ctx.client, addrs[i], &h) != ESP_OK) {
-            continue;
-        }
-        const usb_device_desc_t *dd = NULL;
-        if (usb_host_get_device_descriptor(h, &dd) == ESP_OK && dd &&
-            is_supported_dongle(dd->idVendor, dd->idProduct)) {
-            matches++;
-        }
-        usb_host_device_close(s_ctx.client, h);
-    }
-    return matches;
-}
-
-esp_err_t usb_rtlsdr_get_device_info(usb_rtlsdr_device_info_t *out_info)
-{
-    /* Legacy device-0 shim. */
-    return usb_rtlsdr_get_device_info_index(0, out_info);
-}
-
-esp_err_t usb_rtlsdr_get_device_info_index(int idx, usb_rtlsdr_device_info_t *out)
-{
-    if (!out) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (!s_ctx.inited) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    if (idx < 0 || idx >= (int)RTLSDR_MAX_DEVICES) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    usb_rtlsdr_dev_t *d = &s_ctx.dev[idx];
-    lock();
-    bool present = d->in_use;
-    if (present) {
-        *out = d->info;
-    }
-    unlock();
-    return present ? ESP_OK : ESP_ERR_NOT_FOUND;
+    return s_ctx.inited && s_ctx.dev[0].in_use ? 1 : 0;
 }
 
 /** @brief Wake the usb_task so it services a freshly-raised dirty flag now. */
@@ -2600,29 +2284,22 @@ static inline void kick_task(void)
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
- *  Public API — health / stats / events.
+ *  Public API — health / stats.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-esp_err_t usb_rtlsdr_get_status(usb_rtlsdr_status_t *out_status)
-{
-    /* Legacy device-0 shim. */
-    return usb_rtlsdr_get_status_index(0, out_status);
-}
-
-esp_err_t usb_rtlsdr_get_status_index(int idx, usb_rtlsdr_status_t *out)
+esp_err_t usb_rtlsdr_get_status(usb_rtlsdr_status_t *out)
 {
     if (!out) return ESP_ERR_INVALID_ARG;
     if (!s_ctx.inited) return ESP_ERR_INVALID_STATE;
-    if (idx < 0 || idx >= (int)RTLSDR_MAX_DEVICES) return ESP_ERR_INVALID_ARG;
 
-    usb_rtlsdr_dev_t *d = &s_ctx.dev[idx];
+    usb_rtlsdr_dev_t *d = &s_ctx.dev[0];
     lock();
     out->state          = d->state;
     out->device_present = (d->dev != NULL);
     out->streaming      = (d->state == USB_RTLSDR_STATE_STREAMING);
     out->last_error     = d->last_error;
     out->last_block_us  = d->last_block_us;
-    out->configured_freq_hz = d->dev ? d->center_freq_hz : 0;
+    out->configured_freq_hz = d->dev ? ADSB_CENTER_FREQ_HZ : 0;
     out->pll_lo_hz = out->streaming ? d->pll_lo_hz : 0;
     out->pll_lock_known = out->streaming && d->pll_lock_known;
     out->pll_locked = out->pll_lock_known && d->pll_locked;
@@ -2635,31 +2312,8 @@ esp_err_t usb_rtlsdr_get_stats(usb_rtlsdr_stats_t *out_stats)
     if (!out_stats) return ESP_ERR_INVALID_ARG;
     if (!s_ctx.inited) return ESP_ERR_INVALID_STATE;
 
-    /* Legacy device-0 stats. */
     lock();
     *out_stats = s_ctx.dev[0].stats;
-    unlock();
-    return ESP_OK;
-}
-
-void usb_rtlsdr_reset_stats(void)
-{
-    if (!s_ctx.inited) return;
-    /* Legacy device-0 stats reset. */
-    usb_rtlsdr_dev_t *d = &s_ctx.dev[0];
-    lock();
-    memset(&d->stats, 0, sizeof(d->stats));
-    d->rate_window_us    = 0;
-    d->rate_window_bytes = 0;
-    unlock();
-}
-
-esp_err_t usb_rtlsdr_register_event_callback(usb_rtlsdr_event_cb_t cb, void *user_ctx)
-{
-    if (!s_ctx.inited) return ESP_ERR_INVALID_STATE;
-    lock();
-    s_ctx.event_cb  = cb;
-    s_ctx.event_ctx = user_ctx;
     unlock();
     return ESP_OK;
 }

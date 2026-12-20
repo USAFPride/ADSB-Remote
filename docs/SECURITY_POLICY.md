@@ -48,3 +48,7 @@ Use a complete pair for authenticated configuration updates. Partial SSID-only o
 The empty SSID is a durable disabled state. Never connect using a secret alone or infer an open network from a read error. The password must commit before publication. The authenticated password can be empty. A failed publish can leave a fully saved new pair. Hide the SSID again before rolling the secret back. If restoring the password fails, leave the SSID hidden. On a pending NVS removal require reboot and inspection before retry. Do not attempt further writes in the ambiguous generation.
 
 After interruption verify actual station status locally. A saved password indicator alone is insufficient. If the SSID is empty, use protected AP management for a separately authorized complete reprovisioning. Do not erase NVS, print secrets or assume application rollback also restores configuration. No paired storage protocol can detect an already inconsistent legacy pair without independent evidence.
+
+## Firmware maintenance
+
+The application no longer serves firmware status, upload or confirmation routes and has no web trial worker. Keep management authentication, bootloader policy, partition metadata and the credential vault unchanged. Retain both application slots. Do not deploy this build as a pending trial that requires confirmation. For local serial service, require independent image and recovery verification under the [hardware gates](HARDWARE_VALIDATION.md). Never infer signature enforcement from a filename or digest.

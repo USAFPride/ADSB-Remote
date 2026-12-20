@@ -64,7 +64,7 @@ your bench.
 
 | Component | Used for | Upstream | License (verified) | Status / path |
 |---|---|---|---|---|
-| ESP-IDF (USB Host, USB-Serial/JTAG, GPIO, esp_timer, NVS, temperature_sensor, FreeRTOS) | RTOS, USB-HS host enumeration + bulk-IN, EP0 control, byte output over P4 USB-C, persistent settings, die-temp, LED/time base, build | Espressif ESP-IDF (`usb`, `esp_driver_usb_serial_jtag`, `nvs_flash`, `driver`, `esp_timer`, FreeRTOS) | Apache-2.0 | `linked` — public APIs only, no source vendored |
+| ESP-IDF (USB Host, USB-Serial/JTAG, GPIO, esp_timer, NVS, temperature_sensor, FreeRTOS) | RTOS, USB-HS host enumeration + bulk-IN, EP0 control, byte output over P4 USB-C, persistent settings, die-temp, temperature sampling and timing, build | Espressif ESP-IDF (`usb`, `esp_driver_usb_serial_jtag`, `nvs_flash`, `driver`, `esp_timer`, FreeRTOS) | Apache-2.0 | `linked` — public APIs only, no source vendored |
 | RTL2832U register/control interface (USB vendor requests, demod paging, I2C-repeater bit, resampler ratio, DEMOD_CTL/GPIO bias-tee) | USB control, raw-IQ baseband bring-up, sample-rate resampler, bias-tee GPIO — `components/usb_rtlsdr/usb_rtlsdr.c` | Realtek RTL2832U DVB-T COFDM + USB 2.0 datasheet (public) | Datasheet reference only — **no code copied** | `cleared` (clean-room) — **Path 3**; deliberately NOT adapted from GPLv2 `librtlsdr` |
 | R820T2 tuner init / PLL tune / fixed-gain register sequence (regs 0x05–0x1F, I²C 0x1A, fractional-N PLL math, LNA/mixer/VGA manual gain, high-band tracking filter) | R820T2 power-up, LO tune to 1090 MHz+IF, fixed ~49.6 dB gain (AGC off), optional HW AGC — `components/usb_rtlsdr/usb_rtlsdr.c` | Rafael Micro R820T2 Register Description (rtl-sdr.com PDF) + R820T2 datasheet (public) | Register-description reference only — **no code copied** | `cleared` (clean-room) — **Path 3**; deliberately NOT adapted from GPLv2 `librtlsdr` |
 | 1090ES demod front end (magnitude-LUT envelope, 8 µs preamble correlation, PPM half-bit Manchester slicing) | core DSP, re-derived for 2.0 MS/s operation — `components/demod1090/demod1090.c` | antirez dump1090 (https://github.com/antirez/dump1090) | **BSD-3-Clause** | `adapted` — **Path 1**; structure adapted, no verbatim copy, BSD notice preserved in file header |
@@ -186,3 +186,7 @@ The profile archive checks repeated successfully with the existing managed set. 
 ---
 
 *Required Notice: Copyright 2026 D Everett Hinton — Novabox.Works (https://novabox.works/)*
+
+## Unreleased cleanup
+
+The [removal inventory](docs/LEGACY_REMOVAL.md) records the scope of the refactor. Retain Novabox / ADSBin attribution, the dump1090 notices for the detector, parity and CPR lineage, and all managed, SDK, toolchain and redistribution notices. No new firmware dependency or outside implementation was introduced. DietPi, Docker, readsb, Ultrafeeder and PiAware are separate downstream services. Line counts measure edits only and confer no relicensing rights.

@@ -21,14 +21,12 @@ idf.py -B build-validation-maint -D SDKCONFIG=sdkconfig.validation.maint -D "SDK
 ```
 
 Review resolved configs: target esp32p4, REV_MIN_FULL=301, 16 MB flash,
-USB DMA PSRAM, balanced USB FIFO, MLAT sample clock enabled and throughput
-calibration disabled. No secure boot, flash encryption, anti-rollback or
-signed OTA activation in this matrix. Do not proceed if values differ.
+USB DMA PSRAM, balanced USB FIFO and sample-count timing. Verify secure boot, flash encryption and anti-rollback remain disabled in these profiles.
 Verify the VPN compile commands include ESP_IDF_LWIP_HOOK_FILENAME on lwIP
 sources and map contains adsbin_ip4_route_src/adsbin_ip4_input. Verify actual
 compiled lwIP submodule and WireGuard component revision; dependency lock
 is generated locally. Check all warnings and firmware size vs 3 MiB slot.
-Check unsigned/no-rollback builds do not expose upload or confirmation.
+Confirm no web firmware routes are registered.
 
 ## Security gates before off-site deployment
 
@@ -42,15 +40,7 @@ Check unsigned/no-rollback builds do not expose upload or confirmation.
    encryption. Evaluate P4-supported NVS encryption schemes against the actual
    rev3.2 hardware; design backup/reprovisioning and partition migration before
    modifying flash. Do not enable flash encryption or burn eFuses in this task.
-   Existing NVS auto-erase recovery also needs production review.
-4. For reversible signed OTA, use IDF signed-app verification on update
-   without hardware Secure Boot, with a locally held release signing key and
-   matching initial signed firmware and rollback-enabled bootloader. The
-   exact signing scheme, trust-root handling, initial VALID-state bootstrap
-   and recovery process require a dedicated bench validation. No signing
-   key generation or bootloader changes yet. Signed update verification is
-   not physical-extraction protection.
-5. Separate production provisioning/security work from initial VPN test.
+4. Separate provisioning and security work from VPN tests.
    Require a password-protected/time-limited physical recovery AP and
    authenticated TLS (including browser trust plan) or another verified
    protected provisioning path before use with production credentials.
@@ -71,10 +61,6 @@ Check unsigned/no-rollback builds do not expose upload or confirmation.
 - Verify reboot, diagnostics, memory high-water marks and sustained 2 MS/s,
   USB/DSP drops, timestamps and Beast reconnects. Compare RF tests using the
   same antenna conditions; do not infer MLAT accuracy from synchronization.
-- Signed OTA is a later isolated test: bootstrap confirmed signed baseline,
-  reject unsigned/wrong-project/truncated images, power loss, no-confirm
-  timeout, early startup hang/reset, successful confirm and rollback. Do not
-  flash security-enabled firmware without a tested serial recovery path.
 
 Do not start or modify production DietPi containers. Resume only the existing
 ADSB-Remote test bridge and PiAware instance after local receiver validation.
@@ -165,7 +151,7 @@ Before deploying the cleaned firmware:
     previously validated receiver baseline.
 12. Complete long-duration resource and temperature monitoring.
 
-Signed OTA and any security provisioning changes require
+Security provisioning changes require
 separate acceptance procedures.
 
 Do not publish deployment addresses, credentials, private keys

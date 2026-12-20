@@ -1,12 +1,12 @@
 /**
  * @file    modes_decode.h
- * @brief   Mode-S / ADS-B decoder — public contract (plan S4.3).
+ * @brief   Mode-S / ADS-B decoder — public contract.
  *
  * @details
  *   Validates and parses raw candidate frames from demod1090 and emits decoded
  *   ::adsb_msg_t to the traffic manager. Accepts DF17 (ADS-B) and DF18 (TIS-B).
  *
- *   POSITION RESOLUTION HAPPENS HERE (reconciled fork choice, plan S4.3): this
+ *   POSITION RESOLUTION HAPPENS HERE: this
  *   component owns the per-ICAO CPR pairing cache and runs global even/odd
  *   pairing (no receiver_ref needed) plus optional local decode against a reference.
  *   The emitted ::adsb_msg_t therefore already carries an ABSOLUTE lat/lon when
@@ -97,9 +97,6 @@ modes_crc_t modes_decode_check_crc(const uint8_t *frame, size_t frame_len, uint3
 /** @brief Cheap pre-CRC DF gate (byte 0 >> 3) classification. */
 modes_df_t modes_decode_df(const uint8_t *frame, size_t frame_len);
 
-/** @brief Extract the 24-bit ICAO (AA) without position/velocity work. */
-modes_result_t modes_decode_extract_icao(const uint8_t *frame, size_t frame_len, uint32_t *out_icao);
-
 /** @brief Map the 5-bit ADS-B type code to a high-level kind. */
 modes_msg_kind_t modes_decode_typecode(const uint8_t *frame);
 
@@ -129,9 +126,6 @@ modes_result_t modes_decode_position_cpr(uint32_t icao, const modes_cpr_frame_t 
 /* ───────────────────────────────────────────────────────────────────────────
  *  Diagnostics
  * ─────────────────────────────────────────────────────────────────────────── */
-
-/** @brief Static human-readable string for a ::modes_result_t (for diagnostics). */
-const char *modes_result_str(modes_result_t result);
 
 /** @brief Copy a snapshot of the running decode counters. */
 void modes_decode_get_stats(modes_decode_stats_t *out_stats);

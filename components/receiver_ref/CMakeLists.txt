@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-#  components/receiver_ref — reference-position service (plan §4.6)
+#  components/receiver_ref — reference-position service
 #
 #  Owns receiver_ref_t (cross-cutting). Seeds itself from `config` (NVS) at init.
 #  Consumed by modes_decode (local CPR) and traffic (range cull).

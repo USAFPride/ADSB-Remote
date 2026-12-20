@@ -8,7 +8,6 @@ Build settings (local sdkconfig, not a change to repository defaults):
 
 ```ini
 CONFIG_ADSBIN_MLAT_EXPERIMENTAL=y
-# CONFIG_ADSBIN_MLAT_CALIBRATE_THROUGHPUT is not set
 CONFIG_USB_HOST_HW_BUFFER_BIAS_BALANCED=y
 CONFIG_USB_HOST_DWC_DMA_CAP_MEMORY_IN_PSRAM=y
 ```

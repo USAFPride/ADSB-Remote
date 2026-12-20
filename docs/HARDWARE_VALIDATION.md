@@ -4,6 +4,51 @@ There is one production receiver on COM5. No device action is authorized by this
 
 The [RC2 procedure](RC2_WINDOW.md) is historical. Read the [rollback correction](PRODUCTION_ACCEPTANCE.md#historical-rollback-correction) before any new plan. Its offline checks bind the original RC2 bytes to the original rollback archive. The snippets below document the earlier build context. Never substitute fresh output for the approved hashes.
 
+## Cleanup acceptance and rollback in PowerShell ISE
+
+This is an offline review procedure. The [historical correction](PRODUCTION_ACCEPTANCE.md#historical-rollback-correction) records a different installed loader and a non-erased tail. The [candidate](LEGACY_REMOVAL.md) also changes the application sector count. The historical RC2 write block is inapplicable. Stop before any device operation. Neither the test archive nor a successful build proves the installed identity.
+
+Use the Maintenance image only for an independently approved future evaluation. Supply private directories outside Git, two independently captured complete active-slot copies and the independently confirmed running offset. Never substitute the candidate for the archive. Run blocks individually in ISE.
+
+~~~powershell
+$ErrorActionPreference = "Stop"
+$archive = Read-Host "Path to verified prior maintenance archive"
+$vault = Read-Host "Private inspection directory"
+$offset = Read-Host "Confirmed running offset in hex"
+if ($offset -notin "0x20000","0x320000") { throw "Unverified slot" }
+$build = "build-validation-v1-maintenance"
+python tools/validation/check_build.py maintenance "$build.config" $build
+if ($LASTEXITCODE) { throw "Profile mismatch" }
+python tools/validation/verify_rollback.py $archive $vault $offset
+if ($LASTEXITCODE) { throw "Recovery evidence rejected" }
+$slotHash = (Get-FileHash "$vault/slot1.bin" -Algorithm SHA256).Hash
+$old = (Get-Item "$archive/adsbin.bin").Length
+$new = (Get-Item "$build/adsbin.bin").Length
+Get-FileHash "$build/adsbin.bin","$build/adsbin.elf"
+if ([Math]::Ceiling($old / 4096) -ne [Math]::Ceiling($new / 4096)) {
+    throw "Sector extents differ. Obtain a reviewed recovery procedure."
+}
+~~~
+
+Before considering any separate authorization, require two protected full-slot backups, independent download-mode recovery, stable power, a named operator, enough time to restore and approved binary and ELF hashes. Preserve all tail data. Do not alter bootloader, table, selection, NVS, credentials, security state or C6. Require an independently reviewed application-only serial plan covering every affected sector, including interrupted writes. No serial operation is authorized here.
+
+For a separately approved future trial, compare matched baseline and candidate windows after five minutes of warmup. Verify identity, authentication and logout, public map and aging, stored settings, restricted forwarding with no LAN fallback, feedback freshness, RF continuity and loss counters, all logging modes, temperatures, heap and resets. Follow the endurance and interruption gates below. Stop on missing credentials, connectivity loss, timing anomalies, unexpected drops, thermal problems or recovery failure.
+
+On any failed gate or expiry of the authorized window, use only the preauthorized restoration plan for the original offset and verified complete prior slot. Never retry blindly. If evidence differs, stop for a separate recovery decision. After independent readback, compare the entire slot and unchanged metadata offline against the protected originals. Require the original boot identity, credentials and normal services. Restoring an application cannot reverse NVS writes.
+
+~~~powershell
+$original = Read-Host "Independent protected originals"
+$restored = Read-Host "Private post-restoration readbacks"
+foreach ($file in "boot.bin","table.bin","ota.bin","slot1.bin") {
+    $expected = (Get-FileHash -LiteralPath (Join-Path $original $file)).Hash
+    $actual = (Get-FileHash -LiteralPath (Join-Path $restored $file)).Hash
+    if ($actual -ne $expected) { throw "Stop on mismatch in $file" }
+}
+python tools/validation/verify_rollback.py $archive $restored $offset
+if ($LASTEXITCODE) { throw "Restoration unverified" }
+~~~
+
+
 ## RC2 scope and additional stop conditions
 
 The historical comparison used the preserved 1.0-rc2-maintenance identity. No installation is authorized for v1.0.0. RC1 and research images are excluded. The rollback target remains the verified running image. Preserve its configuration. Software gates and archive checks cannot identify the installed application.

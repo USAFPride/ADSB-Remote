@@ -701,8 +701,6 @@ esp_err_t web_ui_start(size_t (*aircraft_count)(void), traffic_handle_t traffic)
         ESP_LOGE(TAG, "HTTP route setup failed: %s", esp_err_to_name(err));
         return err;
     }
-    err=web_ota_register(s_server);
-    if(err!=ESP_OK) { httpd_stop(s_server); s_server=NULL; return err; }
     ESP_LOGI(TAG, "Authenticated local receiver dashboard on HTTP port 80");
 #ifdef CONFIG_ADSBIN_WEB_HTTP_CONFIG
     esp_err_t secure_err=web_ui_http_config_register(s_server);

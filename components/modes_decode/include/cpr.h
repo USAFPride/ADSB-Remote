@@ -34,7 +34,7 @@ typedef struct {
     bool     odd;            /**< CPR format bit F (false = even, true = odd).  */
     uint32_t lat_cpr;        /**< 17-bit encoded latitude.                     */
     uint32_t lon_cpr;        /**< 17-bit encoded longitude.                    */
-    bool     surface;        /**< false = airborne (MVP decodes airborne only).*/
+    bool     surface;        /**< false = airborne (decoder handles airborne only).*/
     int64_t  rx_time_us;     /**< adsbin_now_us() when the frame was received. */
 } modes_cpr_frame_t;
 
@@ -50,7 +50,7 @@ int cpr_nl(double lat);
 /**
  * @brief Global CPR: resolve absolute lat/lon from a matched even+odd pair.
  *
- * No reference position required (plan S5.4). Caller guarantees the two frames
+ * No reference position required. Caller guarantees the two frames
  * are a fresh pair; @p latest_is_odd selects which one's zone anchors the result.
  *
  * @param even         The even-format frame.
