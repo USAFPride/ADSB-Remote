@@ -1,28 +1,6 @@
 /**
  * @file    demod1090_core.c
- * @brief   1090ES Mode-S demodulator front end (plan S4.2) — Core-0 DSP.
- *
- * @details
- *   This is the real-time signal-processing stage of ADSBin. It pulls raw 8-bit
- *   I/Q blocks from usb_rtlsdr's ring, turns them into a magnitude envelope via
- *   a precomputed look-up table, hunts for the 8 µs Mode-S sync preamble,
- *   PPM-slices the bits that follow into a 56- or 112-bit candidate frame, and
- *   ships that frame BY VALUE to modes_decode. It does NO CRC, no DF parsing,
- *   no CPR — those live one stage downstream (plan S4.3).
- *
- *   WHY A LUT + CORRELATOR. At 2.4 Msps the magnitude of every sample would be
- *   a sqrt; precomputing all 65 536 (I,Q) results into a table turns the hot
- *   loop into a single load. The preamble detector and Manchester/PPM slicer
- *   are adapted from Salvatore Sanfilippo's (antirez) dump1090, whose BSD
- *   2-clause notice is reproduced below — but generalised so they work at our
- *   2.4 Msps rate (fractional samples-per-bit) rather than dump1090's classic
- *   2.0 Msps where one bit is exactly two samples.
- *
- *   REAL-TIME CONTRACT. This task runs on Core 0 alongside the USB ingest and
- *   MUST NEVER block: it pops the ring with a bounded timeout, and when the
- *   output queue is full it DROPS the candidate frame and bumps a counter
- *   instead of waiting. Every ring item is released the instant we finish
- *   reading it; we never retain the borrowed sample pointer.
+ * @brief Mode S preamble detection, slicing and bounded recovery at 2 MS/s.
  *
  *  ─────────────────────────────────────────────────────────────────────────
  *   Portions adapted from dump1090 by Salvatore Sanfilippo (antirez):
@@ -346,17 +324,6 @@ static uint16_t phase_scale(uint16_t value, uint32_t scale)
 {
     uint32_t v = ((uint32_t)value * scale) >> 14;
     return v > UINT16_MAX ? UINT16_MAX : (uint16_t)v;
-}
-
-bool demod1090_core_phase_eligible(const uint16_t *m,uint32_t n,uint32_t start,unsigned bits)
-{
-    if((bits!=56u && bits!=112u)||start>=n||n-start<16u+bits*2u)return false;
-    const uint16_t *p=m+start;
-    uint32_t quiet=((uint32_t)p[4]+p[5]+p[11]+p[12]+p[13]+p[14])/6u;
-    uint32_t on=(uint32_t)p[0]+p[2]+p[7]+p[9];
-    uint32_t early=4u*p[6],late=2u*((uint32_t)p[3]+p[10]);
-    uint32_t leak=early>late?early:late,imbalance=early>late?early-late:late-early;
-    return on!=0u && leak>8u*quiet && imbalance>=on/8u && leak>=on/5u;
 }
 
 bool demod1090_core_phase_retry(const uint16_t *m, uint32_t n,

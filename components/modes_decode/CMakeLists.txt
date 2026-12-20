@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-#  components/modes_decode — Mode-S / ADS-B parser, Core 1 (plan S4.3).
+#  components/modes_decode — Mode-S / ADS-B parser, Core 1.
 #
 #  RESOLVES CPR internally (owns the per-ICAO even/odd pairing cache) and emits
 #  adsb_msg_t with ABSOLUTE lat/lon. Public headers use adsb_msg_t (common) and

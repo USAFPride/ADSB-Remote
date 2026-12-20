@@ -4,6 +4,8 @@ const vm=require('node:vm');
 const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'../../../components/web_ui/index.html'),'utf8');
 const js=html.split('<script>')[1].split('</script>')[0];
 new vm.Script(js);
+assert.doesNotMatch(html,/\/api\/system\/ota|otaUpload|otaConfirm|otaRefresh|otaFile/);
+assert.match(html,/id="systemReboot"/);
 function section(start,end){
  const a=html.indexOf(start), b=html.indexOf(end,a);
  assert(a>=0&&b>a,start);

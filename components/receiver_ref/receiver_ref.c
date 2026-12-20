@@ -162,7 +162,7 @@ esp_err_t receiver_ref_init(void)
     // case NVS held a stale/corrupt value from an older firmware revision.
     if (have && receiver_ref_coords_valid(lat, lon)) {
         // Build the seed snapshot. Manual lat/lon carries no altitude, so MSL
-        // stays NAN — range culling only needs the horizontal fix for MVP.
+        // stays NAN — range culling only needs the horizontal fix.
         receiver_ref_t seed = {
             .valid      = true,
             .lat_deg    = lat,
@@ -227,20 +227,17 @@ esp_err_t receiver_ref_set_manual(double lat_deg, double lon_deg, bool persist)
 
 esp_err_t receiver_ref_update(const receiver_ref_t *ref)
 {
-    // Source-agnostic ingest for live producers (future GPS / NMEA tasks).
     if (ref == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
 
     // A snapshot flagged valid must carry coordinates we can actually use; an
-    // explicitly-invalid push is allowed (it just clears the fix, like clear()).
+    // explicitly-invalid push is allowed (it just clears the fix).
     if (ref->valid && !receiver_ref_coords_valid(ref->lat_deg, ref->lon_deg)) {
         ESP_LOGW(TAG, "update rejected: valid fix with bad coords");
         return ESP_ERR_INVALID_ARG;
     }
 
-    // Copy by value so we own every field and can re-stamp the clock. We never
-    // persist live-source fixes (header contract) — they age and get replaced.
     receiver_ref_t fix = *ref;
 
     // Re-stamp updated_us if the producer left it zero, so staleness checks

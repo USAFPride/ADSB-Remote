@@ -10,11 +10,7 @@
  *   helper inlines that both the task loop and any future host-side unit test
  *   would share.
  *
- *   The geometry here is the heart of why this demod works at the ADSBin
- *   sample rate (2.4 Msps) rather than the classic dump1090 2.0 Msps: every
- *   bit/half-bit/preamble-pulse offset is expressed in microseconds and then
- *   converted to a *fractional* sample position with a fixed-point phase
- *   accumulator, so we are not locked to an integer "samples-per-bit".
+ *   Production uses 2 MS/s. Fixed-point offsets express preamble timing.
  *
  * @copyright Novabox / ADSBin. Receive-only, experimental, non-certified.
  */
@@ -87,7 +83,7 @@ extern "C" {
  *
  *  The RTL2832U delivers offset-binary unsigned 8-bit I and Q (mid-scale
  *  127.5 == 0). Magnitude = sqrt(I'² + Q'²) where I' = I-127.5. Computing that
- *  per sample at 2.4 Msps would be murder, so we precompute every (I,Q) → mag
+ *  per sample at 2 MS/s would be murder, so we precompute every (I,Q) → mag
  *  into a folded 128×128 = 32 KiB table of uint16. The result is scaled so a full-
  *  scale tone maps near 65535, preserving headroom for the correlation sums.
  * ─────────────────────────────────────────────────────────────────────────── */

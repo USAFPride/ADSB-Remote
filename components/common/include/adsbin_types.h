@@ -1,14 +1,12 @@
 /**
  * @file    adsbin_types.h
- * @brief   ADSBin shared cross-cutting types — THE frozen inter-component ABI.
+ * @brief Shared firmware message types.
  *
  * @details
  *   This header is the single source of truth for every type that travels
- *   between tasks or across the two cores (project design). It is the
- *   contract that lets the eight firmware components be implemented in parallel:
- *   each one #includes this file and NEVER redefines a type that lives here.
+ *   between tasks or across the two cores.
  *
- *   Hard rules for everything in this file (do not violate during Stage 2):
+ *   Queue contracts:
  *     1. Plain-old-data only. No pointers-to-owned-state that outlive a call,
  *        no locks, no allocation. These structs are memcpy'd through queues and
  *        touched from ISRs/Core-0 hot paths.
@@ -22,7 +20,6 @@
  *   Types OWNED ELSEWHERE (do not duplicate here):
  *     - ::receiver_ref_t        -> components/receiver_ref/include/receiver_ref.h
  *     - ::adsbin_config_t etc. -> components/config/include/adsbin_config.h
- *     - status_* types         -> components/status/include/status.h
  *
  * @copyright Novabox / ADSBin. Receive-only, experimental, non-certified.
  */
@@ -38,20 +35,9 @@ extern "C" {
 #endif
 
 /* ───────────────────────────────────────────────────────────────────────────
- *  RF / sampling constants (S0, S4.1, S5.1)
+ *  RF / sampling constants
  * ─────────────────────────────────────────────────────────────────────────── */
-/* 2.0 Msps for 1090ES — NOT 2.4. At exactly 2.0 Msps one Mode-S bit (1 µs) is
- * EXACTLY 2 samples, so the half-bit PPM decision (first sample vs second sample)
- * in demod1090's slice_bits() is correct by construction. At 2.4 Msps a bit is a
- * fractional 2.4 samples and the symbol/sample phase slides continuously: the
- * preamble correlator still locks (you see preambles), but the simple two-sample
- * slicer recovers WRONG bits on the sliding phase, so the CRC always fails and
- * nothing decodes — the "PRE>0 but COK=0 at the airport" symptom. Robust 2.4 Msps
- * decode requires a multi-phase matched-filter correlator (several sub-sample
- * phase hypotheses tried per candidate, best-scoring kept); until/unless that is
- * implemented, 2.0 Msps is the correct rate because the half-bit slicer is exact
- * at 2 samples/bit. Both the RTL2832U resampler and demod1090 read this one
- * macro, so they stay locked. */
+/* At 2 MS/s each Mode S bit spans two samples. USB and DSP share this rate. */
 #define ADSB_SAMPLE_RATE_HZ   2000000u      /**< 2.0 Msps, 8-bit I/Q (2 samples/bit). */
 #define ADSB_CENTER_FREQ_HZ   1090000000u   /**< 1090ES centre frequency.       */
 
@@ -106,8 +92,6 @@ typedef struct {
     uint64_t       sample_index;  /**< First IQ pair index on the continuous SDR clock. */
     bool           sample_clock_valid; /**< False after a known USB stream disruption. */
     bool           stream_gap;     /**< First delivered block after an unknown USB gap. */
-    uint64_t       cal_beast_ticks; /**< Calibrated 12 MHz tick at the first IQ pair. */
-    uint32_t       cal_rate_sps;    /**< USB-throughput-based rate snapshot, 0 if unavailable. */
 } iq_block_t;
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -115,22 +99,16 @@ typedef struct {
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /**
- * @brief A raw candidate Mode-S frame: preamble-gated and bit-sliced, CRC not
- *        yet checked. Passed BY VALUE through a queue (small + POD => safe
- *        cross-core with no refcounting).
+ * @brief Validated Mode S frame passed by value across cores.
  *
  * @details
  *   demod1090 fills @c data MSB-first; short (56-bit) frames use bytes [0..6].
- *   @c df is precomputed (data[0] >> 3) so the decoder can drop non-ADS-B frames
- *   without re-reading bits. CRC validation and DF17/18 parsing are
- *   modes_decode's job, not demod1090's.
+ *   The DSP checks parity before enqueueing. Core 1 parses the payload.
  */
 typedef struct {
     uint8_t  data[MODES_LONG_BYTES]; /**< Raw bytes, MSB-first.                 */
     uint8_t  len_bytes;              /**< 7 (short) or 14 (long).               */
     uint8_t  df;                     /**< Downlink format = data[0] >> 3.       */
-    uint8_t  preamble_score;         /**< Preamble correlation quality 0..255.  */
-    uint16_t signal_level;           /**< Relative burst magnitude (proxy RSSI).*/
     int64_t  rx_time_us;             /**< Capture time, carried from iq_block.   */
     uint64_t beast_ticks;            /**< Sample-derived 12 MHz preamble timestamp. */
     bool     beast_clock_valid;      /**< False if an SDR stream gap was detected. */
@@ -171,18 +149,12 @@ typedef enum {
  *   only carries a subset of fields, so each optional group has a @c has_*
  *   guard - read a field only when its guard is true.
  *
- *   POSITION IS RESOLVED HERE. The reconciled design (project design
- *   S4.3 + the parallel-build plan's canonical fork choice) puts CPR even/odd
- *   pairing and local decode INSIDE modes_decode, which owns the per-ICAO
- *   pairing cache. Therefore when @c has_position is set, @c lat_deg / @c lon_deg
- *   are an ABSOLUTE WGS-84 fix - traffic never sees raw CPR.
+ *   The decoder resolves CPR before publishing absolute WGS-84 positions.
  */
 typedef struct {
     uint32_t icao;            /**< 24-bit ICAO address (top byte zero).         */
     int64_t  rx_time_us;      /**< adsbin_now_us() of the source frame.         */
     uint8_t  downlink_format; /**< Mode-S downlink format. */
-    uint8_t  type_code;       /**< ADS-B type code (ME[0] >> 3).                */
-    int16_t  signal_level;    /**< Relative burst level; -1 if unknown.         */
 
     bool     has_squawk;
     uint16_t squawk;         /**< Four octal digits, packed as nibbles. */
@@ -195,7 +167,6 @@ typedef struct {
     bool     has_position;    /**< true => @c lat_deg / @c lon_deg are absolute. */
     double   lat_deg;         /**< WGS-84 latitude, degrees, +N.                */
     double   lon_deg;         /**< WGS-84 longitude, degrees, +E.               */
-    bool     on_ground;       /**< Surface vs airborne position.                */
 
     bool     has_altitude;    /**< true => @c altitude_ft valid.                */
     int32_t  altitude_ft;     /**< Barometric pressure altitude, feet.          */
@@ -209,17 +180,16 @@ typedef struct {
 } adsb_msg_t;
 
 /* ═══════════════════════════════════════════════════════════════════════════
- *  STAGE 4: traffic (Core 1)  ->  sinks (Core 1)
+ *  Traffic table and public aircraft map (Core 1)
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /**
  * @brief The merged, CPR-resolved per-aircraft record. OWNED & stored by
- *        `traffic`; READ (via a snapshot) by the sinks.
+ *        traffic and read under the table lock.
  *
  * @details
  *   This is the canonical "what do we currently know about this aircraft" view
- *   that a sink renders or encodes. Optional groups carry @c has_* guards; the
- *   NIC/NACp fields describe aircraft-reported navigation integrity.
+ *   used by the map. Optional groups carry @c has_* guards.
  *   Relative geometry (@c range_nm / @c bearing_deg) is filled only when an
  *   receiver_ref reference is set AND the target has a valid position.
  */
@@ -237,7 +207,6 @@ typedef struct {
     double   lat_deg;         /**< WGS-84 degrees, +N.                          */
     double   lon_deg;         /**< WGS-84 degrees, +E.                          */
     int64_t  position_us;     /**< adsbin_now_us() of the last position fix.    */
-    bool     on_ground;
 
     bool     has_altitude;
     int32_t  altitude_ft;     /**< Barometric pressure altitude, feet.          */
@@ -249,9 +218,6 @@ typedef struct {
     bool     has_vertical_rate;
     int16_t  vertical_rate_fpm;
 
-    uint8_t  nic;             /**< Navigation Integrity Category 0..11. */
-    uint8_t  nacp;            /**< Nav Accuracy Category - Position 0..11.       */
-    int16_t  signal_level;    /**< Last burst level; -1 if unknown.             */
 
     bool     has_relative;    /**< true => @c range_nm / @c bearing_deg valid.  */
     float    range_nm;        /**< Great-circle distance to receiver_ref, NM.        */
@@ -259,24 +225,8 @@ typedef struct {
 
     bool     has_extended_squitter; /**< Heard DF17/18 during current track. */
     uint16_t msg_count;       /**< Messages merged into this target (saturates).*/
-    int64_t  first_seen_us;   /**< adsbin_now_us() first heard.                 */
     int64_t  last_seen_us;    /**< adsbin_now_us() last heard (drives aging).   */
 } traffic_target_t;
-
-/**
- * @brief A consistent point-in-time copy of the live targets, handed to sinks
- *        so they iterate without holding the traffic table's lock.
- *
- * @details
- *   The @c targets array is owned by the traffic component for the lifetime of
- *   the snapshot; sinks treat it as read-only and must not retain it past the
- *   publish cycle.
- */
-typedef struct {
-    const traffic_target_t *targets;  /**< Contiguous live targets.             */
-    size_t                  count;    /**< Number of valid entries.             */
-    int64_t                 taken_us; /**< adsbin_now_us() when captured.       */
-} traffic_snapshot_t;
 
 /* ───────────────────────────────────────────────────────────────────────────
  *  Small shared helpers (header-inline; no .c needed)

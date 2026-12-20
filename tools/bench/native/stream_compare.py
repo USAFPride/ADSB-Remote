@@ -35,20 +35,25 @@ def extract(source, name):
 def compile_one(work, name):
     if name not in ('B0','control'):
         raise ValueError('unknown build')
-    source = (DEMOD/'demod1090.c').read_text(encoding='utf8')
+    demod, common = DEMOD, COMMON
     if name == 'B0':
+        # Compile the historical dependencies themselves, including helpers
+        # removed since that revision. Never substitute the candidate files.
+        demod, common = work/'original/demod1090', work/'original/common'
         for file in ('demod1090.c', 'demod1090_core.c', 'demod1090_core.h',
                      'modes_validation.h', 'demod_stream.h', '../common/modes_crc.c',
                      '../common/include/modes_crc.h'):
-            path = (DEMOD/file).resolve()
-            original = subprocess.check_output(
-                ['git','show',BASE+':'+path.relative_to(ROOT).as_posix()],cwd=ROOT)
-            original = original.replace(b'\r\n',b'\n')
-            if file == 'demod1090.c':
-                source = original.decode()
-            elif original != path.read_bytes().replace(b'\r\n',b'\n'):
-                raise ValueError('review changed baseline dependency: '+file)
+            path = (DEMOD/file).resolve().relative_to(ROOT)
+            original = subprocess.check_output(['git','show',BASE+':'+path.as_posix()],cwd=ROOT)
+            destination = (demod/file).resolve()
+            destination.parent.mkdir(exist_ok=True, parents=True)
+            destination.write_bytes(original)
+    source = (demod/'demod1090.c').read_text(encoding='utf8')
     scanner = extract(source,'process_magnitude')
+    # Older controls still take two unused clock arguments.
+    if 'cal_first_ticks' in scanner:
+        scanner = scanner.replace('process_magnitude(', 'original_process_magnitude(', 1)
+        scanner += '\n#define process_magnitude(m,n,t,r,p,v,s) original_process_magnitude(m,n,t,r,p,v,0,0,s)\n'
     # Mark the first validation result before recovery can alter the candidate.
     for marker, insertion in [('++local_preambles;', 'current=first_pair+j;'),
                               ('bool unknown_icao=', 'corrected=!valid;')]:
@@ -61,9 +66,9 @@ def compile_one(work, name):
     src=work/(name+'.c')
     src.write_text(prefix+PROBE+convert+'\n'+scanner+'\n#include "stream_driver.h"\n',encoding='utf8')
     exe=work/(name+'.exe')
-    subprocess.run(['gcc','-std=c11','-O2','-I',str(HERE),'-I',str(DEMOD),
-                    '-I',str(COMMON/'include'),str(src),str(DEMOD/'demod1090_core.c'),
-                    str(COMMON/'modes_crc.c'),'-lm','-o',str(exe)],check=True)
+    subprocess.run(['gcc','-std=c11','-O2','-I',str(HERE),'-I',str(demod),
+                    '-I',str(common/'include'),str(src),str(demod/'demod1090_core.c'),
+                    str(common/'modes_crc.c'),'-lm','-o',str(exe)],check=True)
     return exe
 
 

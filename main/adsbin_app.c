@@ -1,6 +1,6 @@
 /**
  * @file    adsbin_app.c
- * @brief   ADSBin entry point + full Stage-3 pipeline wiring (plan S2).
+ * @brief   ADSBin entry point + full receiver pipeline wiring.
  *
  * @details
  *   `main` is the top of the dependency graph: it is the ONLY translation unit
@@ -9,7 +9,7 @@
  *   calls each component's `*_start()` / `*_init()` entry point. Components never
  *   create the shared queues or pin themselves; they receive the handles.
  *
- *   The realised S2 data flow:
+ *   Receiver data flow:
  *
  *     usb_rtlsdr (Core 0)                       demod1090 (Core 0)
  *       └─ IQ ring (owned by usb_rtlsdr) ────────►┐
@@ -19,8 +19,7 @@
  *                                                 │
  *     ┌───────────────────────────────────────────┘
  *     ▼  DECODE GLUE TASK (Core 1, owned here)
- *   modes_decode_frame() ──► adsb_msg_t ──► msg_queue
- *                                                       └► status_notify_traffic()
+ *   modes_decode_prevalidated_frame() ──► adsb_msg_t ──► msg_queue
  *                                                 │
  *     ┌───────────────────────────────────────────┘
  *     ▼  TRAFFIC GLUE TASK (Core 1, owned here)
@@ -79,7 +78,7 @@
 #endif      // protected SoftAP on the on-board C6 (esp-hosted, S10)
 #include "esp_timer.h"
 #include "esp_heap_caps.h"
-#include "status.h"         // LEDs + temperature watchdog
+#include "status.h"         // temperature watchdog
 
 /// Log tag for the application core.
 static const char *TAG = "adsbin";
@@ -90,7 +89,7 @@ static const char *TAG = "adsbin";
  *  components, on the heap), so they stay modest. The inject console only parses
  *  a short hex line.
  * ─────────────────────────────────────────────────────────────────────────── */
-#define ADSBIN_DECODE_TASK_STACK   6144   /**< decode glue: modes_decode_frame().  */
+#define ADSBIN_DECODE_TASK_STACK   6144   /**< decode glue: modes_decode_prevalidated_frame().  */
 #define ADSBIN_TRAFFIC_TASK_STACK  4096   /**< traffic glue: ingest + age.         */
 #define ADSBIN_CONSOLE_TASK_STACK   4096   /**< Serial status line reader.        */
 
@@ -184,7 +183,7 @@ static void rf_diag_task(void *arg)
         }
         double elapsed = (now_us-previous_us)/1000000.0;
         if (detailed) ESP_LOGI("rf_diag",
-                 "elapsed=%.3fs VALID/sec=%.2f SPS=%lu CAL_SPS=%lu USB_blocks/window=%llu USB_bytes/window=%llu "
+                 "elapsed=%.3fs VALID/sec=%.2f SPS=%lu USB_blocks/window=%llu USB_bytes/window=%llu "
                  "USB_drops/window=%llu DSP_blocks/window=%llu DSP_drops/window=%llu "
                  "DSP_samples/window=%llu PRE/window=%llu FRM/window=%llu "
                  "INCOMPLETE/window=%llu UNSUPPORTED/window=%llu "
@@ -192,7 +191,6 @@ static void rf_diag_task(void *arg)
                  "IQ_I=[%u,%u] IQ_Q=[%u,%u] IQ_pairs=%lu",
                  elapsed, (d.frames_validated-prev_demod.frames_validated)/elapsed,
                  (unsigned long)u.measured_sps,
-                 (unsigned long)u.mlat_cal_rate_sps,
                  (unsigned long long)(u.total_blocks - prev_usb.total_blocks),
                  (unsigned long long)(u.total_bytes - prev_usb.total_bytes),
                  (unsigned long long)(u.overflow_drops - prev_usb.overflow_drops),
@@ -368,7 +366,7 @@ static size_t web_ui_aircraft_count(void)
  *
  *  modes_decode wants a per-call receiver_ref reference for *local* CPR. receiver_ref_get()
  *  is non-blocking and internally synchronized, so we simply snapshot it once per
- *  frame on the decode task; that always reflects the latest manual/GPS fix
+ *  frame on the decode task; that always reflects the latest configured fix
  *  without main caching anything stale.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -394,8 +392,7 @@ static const receiver_ref_t *receiver_ref_snapshot(receiver_ref_t *scratch)
  *
  *  Pops candidate frames from demod1090's output queue, runs the full Mode-S /
  *  ADS-B decode against the live receiver_ref reference, and on MODES_OK fans the
- *  decoded message out: (a) onto msg_queue for the traffic task, (b) to any sink
- *  that opted into per-message feed, and (c) to the status LED heartbeat.
+ *  decoded message onto msg_queue for the traffic task.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 /**
@@ -443,7 +440,6 @@ static void decode_task(void *arg)
             msg.icao=addr;
             msg.rx_time_us=frame.rx_time_us;
             msg.downlink_format=frame.df;
-            msg.signal_level=(int16_t)(frame.signal_level/2u);
             if(frame.df==5u||frame.df==21u){
                 unsigned id=((unsigned)(frame.data[2]&31u)<<8)|frame.data[3];
                 /* ID13 bit order C1 A1 C2 A2 C4 A4 X B1 D1 B2 D2 B4 D4. */
@@ -487,7 +483,6 @@ static void decode_task(void *arg)
                 msg.icao=((uint32_t)frame.data[1]<<16)|((uint32_t)frame.data[2]<<8)|frame.data[3];
                 if(!msg.icao||msg.icao>=0xFFFFFFu)continue;
                 msg.rx_time_us=frame.rx_time_us;
-                msg.signal_level=-1;
             }
             msg.downlink_format=frame.df;
         }
@@ -501,12 +496,6 @@ static void decode_task(void *arg)
             local_peak(&local_queue_peak,ADSBIN_MSG_QUEUE_LEN);
         } else {
             local_peak(&local_queue_peak,(uint32_t)uxQueueMessagesWaiting(s_pipeline.msg_queue));
-        }
-
-        // (c) Heartbeat: flash the TRAFFIC LED on a fresh position fix only, so
-        //     the LED genuinely means "I just resolved an aircraft's position".
-        if (msg.has_position) {
-            status_notify_traffic();
         }
     }
 }
@@ -536,12 +525,8 @@ static void traffic_task(void *arg)
         // so the 1 Hz traffic_age() below always runs on schedule.
         if (xQueueReceive(s_pipeline.msg_queue, &msg,
                           pdMS_TO_TICKS(ADSBIN_TRAFFIC_POP_MS)) == pdTRUE) {
-            // Merge this observation into the per-ICAO record. The ingest result
-            // is informational here (new/updated/filtered); the table handles all
-            // of merge, cull and eviction internally.
-            traffic_ingest_result_t res;
             int64_t begin=esp_timer_get_time();
-            esp_err_t err = traffic_ingest(s_traffic, &msg, &res);
+            esp_err_t err = traffic_ingest(s_traffic, &msg);
             local_peak(&local_ingest_peak_us,(uint32_t)(esp_timer_get_time()-begin));
             atomic_fetch_add_explicit(err==ESP_OK?&local_merged:&local_errors,1u,memory_order_relaxed);
         }
@@ -591,12 +576,7 @@ static void console_reply(const char *line)
 }
 
 /**
- * @brief Map a status_health_t to its short wire token.
- *
- * The health enum is internal to the status component (no public getter), so we
- * derive the wire value from the same observable inputs the LED logic uses: the
- * dongle liveness and the over-temp condition. This keeps the +STATUS HEALTH
- * token honest without adding a new status-component accessor.
+ * @brief Report SDR presence and the serial overtemperature threshold.
  */
 static const char *health_token(bool device_present, bool overtemp)
 {
@@ -754,11 +734,6 @@ static void status_console_task(void *arg)
  *  Lifecycle
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-const adsbin_pipeline_t *adsbin_app_pipeline(void)
-{
-    return &s_pipeline;
-}
-
 /**
  * @brief One-shot bring-up: config + receiver_ref, then construct the shared IPC.
  *
@@ -824,32 +799,9 @@ esp_err_t adsbin_app_init(void)
 }
 
 /**
- * @brief Build the status_config_t from the menuconfig LED selection.
- *
- * The LED pin is board-specific, so it stays operator-selectable via Kconfig.
- * A <0 pin means "no LED" — the status component then runs the temp watchdog and
- * health logic without driving any GPIO.
- */
-static status_config_t status_cfg_from_kconfig(void)
-{
-    status_config_t cfg = {0};
-    // POWER + TRAFFIC share the one configured LED pin in the MVP (most boards
-    // expose a single user LED); a future two-LED board overrides this here.
-    cfg.led_power_gpio   = CONFIG_ADSBIN_STATUS_LED_GPIO;
-    cfg.led_traffic_gpio = CONFIG_ADSBIN_STATUS_LED_GPIO;
-#if CONFIG_ADSBIN_STATUS_LED_ACTIVE_LOW
-    cfg.leds_active_low  = true;
-#else
-    cfg.leds_active_low  = false;
-#endif
-    // Zeroed thresholds/period => the status component's documented defaults.
-    return cfg;
-}
-
-/**
  * @brief Start every component, fetch the IQ ring, and launch the glue tasks.
  *
- * This is the body of the S2 graph: bring the radio up, wire demod1090 to the IQ
+ * This is the body of startup: bring the radio up, wire demod1090 to the IQ
  * ring + frame_queue, stand up decode/traffic/status, then create the
  * Core-1 glue tasks main owns and pin them to ADSBIN_CORE_DECODE.
  */
@@ -868,11 +820,11 @@ esp_err_t adsbin_app_start(void)
      * Install the host stack and allocate the IQ ring, then begin streaming. The
      * ring is OWNED by usb_rtlsdr; we fetch the handle and hand it to demod1090. */
     const usb_rtlsdr_config_t usb_cfg = {
-        .ring_capacity_blocks = ADSBIN_IQ_RING_BLOCKS,  // >= 8 blocks (S2 sizing)
+        .ring_capacity_blocks = ADSBIN_IQ_RING_BLOCKS,  // >= 8 blocks
         .block_size_iq_pairs  = 0,                      // driver default
         .usb_task_priority    = ADSBIN_PRIO_USB,        // top of the Core-0 stack
         .usb_task_core_id     = ADSBIN_CORE_DSP,        // RX pinned to Core 0
-        .auto_recover         = true,                   // re-enumerate on stall (S10)
+        .auto_recover         = true,                   // re-enumerate on stall
     };
     err = usb_rtlsdr_init(&usb_cfg);
     if (err != ESP_OK) {
@@ -922,10 +874,8 @@ esp_err_t adsbin_app_start(void)
     }
 
     // Begin streaming at 1090ES with the configured tuner gain. A missing/auto
-    // gain falls back to the driver default; a fixed gain disables AGC (S5.3).
+    // gain falls back to the driver default; a fixed gain disables AGC.
     usb_rtlsdr_stream_config_t stream_cfg = {
-        .center_freq_hz      = ADSB_CENTER_FREQ_HZ,
-        .sample_rate_sps     = ADSB_SAMPLE_RATE_HZ,
         .gain_mode           = (cfg.tuner_gain_tenth_db == ADSBIN_CFG_GAIN_AUTO)
                                    ? USB_RTLSDR_GAIN_HW_AGC
                                    : USB_RTLSDR_GAIN_MANUAL_FIXED,
@@ -934,12 +884,11 @@ esp_err_t adsbin_app_start(void)
                                    : cfg.tuner_gain_tenth_db,
         .freq_correction_ppm = 0,
         .bias_tee_enable     = false,
-        .device_index        = 0,
     };
     err = usb_rtlsdr_start(&stream_cfg);
     if (err != ESP_OK) {
         // A missing dongle is non-fatal: the rest of the pipeline still stands up
-        // so receiver diagnostics remain available without RF. Reflect it on the LED.
+        // so receiver diagnostics remain available without RF.
         ESP_LOGW(TAG, "usb_rtlsdr_start failed (%s) - continuing without RF",
                  esp_err_to_name(err));
     }
@@ -967,7 +916,7 @@ esp_err_t adsbin_app_start(void)
 
     /* ── 3. modes_decode (Core 1) ───────────────────────────────────────────
      * Allocate the CPR pairing cache + CRC tables. The decode task created below
-     * is the only caller of modes_decode_frame(). */
+     * is the only caller of modes_decode_prevalidated_frame(). */
     err = modes_decode_init(NULL);   // NULL => documented decoder defaults
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "modes_decode_init failed: %s", esp_err_to_name(err));
@@ -1009,20 +958,10 @@ esp_err_t adsbin_app_start(void)
     if (beast_err != ESP_OK)
         ESP_LOGW(TAG, "Beast TCP sender start failed: %s", esp_err_to_name(beast_err));
 #endif
-    /* ── 6. status (Core 1) ─────────────────────────────────────────────────
-     * LEDs + temperature watchdog. Reflect dongle presence on the power LED. */
-    status_config_t scfg = status_cfg_from_kconfig();
-    err = status_init(&scfg);
+    err = status_init();
     if (err != ESP_OK) {
-        // Non-fatal: the box still decodes without indicators. Log and continue.
+        // Sensor monitoring failure is non-fatal to reception.
         ESP_LOGW(TAG, "status_init failed: %s", esp_err_to_name(err));
-    } else {
-        // Drive the initial health from whether a dongle actually streamed.
-        usb_rtlsdr_status_t ust;
-        if (usb_rtlsdr_get_status(&ust) == ESP_OK) {
-            status_set_health(ust.device_present ? STATUS_HEALTH_OK
-                                                 : STATUS_HEALTH_NO_DONGLE);
-        }
     }
 
     /* ── 7. Core-1 glue tasks main owns ─────────────────────────────────────
@@ -1084,7 +1023,6 @@ esp_err_t adsbin_app_start(void)
  */
 void app_main(void)
 {
-    web_ota_trial_start();
     ESP_ERROR_CHECK(adsbin_app_init());
     ESP_ERROR_CHECK(adsbin_app_start());
 }

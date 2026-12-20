@@ -3,8 +3,7 @@
  * @brief   Mode-S / ADS-B frame decoder with internal CPR position resolution.
  *
  * @details
- *   This is the Stage-3 worker of the ADSBin pipeline. It takes raw, CRC-unchecked
- *   candidate frames produced by demod1090, validates the 24-bit Mode-S parity,
+ *   The production queue carries parity-validated frames. The decoder
  *   gates to the ADS-B downlink formats (DF17 / DF18), parses the message body
  *   (identification, airborne position, velocity), and — crucially — RESOLVES the
  *   position locally. It owns a fixed-size per-ICAO even/odd CPR pairing cache so
@@ -220,29 +219,6 @@ modes_crc_t modes_decode_check_crc(const uint8_t *frame, size_t frame_len, uint3
         *out_icao = recovered;
     }
     return (recovered == 0) ? MODES_CRC_OK : MODES_CRC_FAIL;
-}
-
-modes_result_t modes_decode_extract_icao(const uint8_t *frame, size_t frame_len, uint32_t *out_icao)
-{
-    if (frame == NULL || out_icao == NULL) {
-        return MODES_ERR_NULL_ARG;
-    }
-    if (frame_len != MODES_SHORT_BYTES && frame_len != MODES_LONG_BYTES) {
-        return MODES_ERR_BAD_LEN;
-    }
-
-    // Only DF17/18 expose the ICAO directly in the AA field; otherwise the
-    // address is parity-overlaid and out of scope for the MVP decoder.
-    const uint8_t df = (uint8_t)(frame[0] >> 3);
-    if (df != 17 && df != 18) {
-        return MODES_ERR_UNSUPPORTED_DF;
-    }
-
-    // AA field = bytes [1..3], MSB-first.
-    *out_icao = ((uint32_t)frame[1] << 16) |
-                ((uint32_t)frame[2] << 8)  |
-                ((uint32_t)frame[3]);
-    return MODES_OK;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -501,7 +477,7 @@ modes_result_t modes_decode_airborne_position(const uint8_t *frame, modes_cpr_fr
     out_cpr->odd     = (modes_get_bits(frame, 53, 1) != 0);
     out_cpr->lat_cpr = modes_get_bits(frame, 54, 17);
     out_cpr->lon_cpr = modes_get_bits(frame, 71, 17);
-    out_cpr->surface = false;                 // airborne path only for the MVP
+    out_cpr->surface = false;                 // airborne path only
     out_cpr->rx_time_us = 0;                  // stamped by the caller at receipt
 
     return MODES_OK;
@@ -579,7 +555,7 @@ modes_result_t modes_decode_velocity(const uint8_t *frame, adsb_velocity_t *out_
         return MODES_OK;
     }
 
-    // Sub-types 3/4 (airspeed + heading) are not fully decoded for the MVP, but
+    // Sub-types 3/4 (airspeed + heading) are not fully decoded, but
     // we have already populated the vertical rate, which is the field traffic
     // most needs from them. Report success so that data is not discarded.
     return MODES_OK;
@@ -787,8 +763,7 @@ static modes_result_t modes_decode_frame_internal(
     out_msg->icao            = icao & 0x00FFFFFFu;
     out_msg->rx_time_us      = rx_time_us;
     out_msg->downlink_format = (uint8_t)((df == MODES_DF_ADSB) ? 17 : 18);
-    out_msg->type_code       = modes_typecode_raw(frame);
-    out_msg->signal_level    = -1;            // unknown here; sinks may fill later
+    const uint8_t type_code = modes_typecode_raw(frame);
 
     // ── Dispatch on the high-level message kind. ─────────────────────────────
     const modes_msg_kind_t kind = modes_decode_typecode(frame);
@@ -823,8 +798,8 @@ static modes_result_t modes_decode_frame_internal(
             out_msg->has_altitude          = true;
             out_msg->altitude_ft           = alt_ft;
             // TC 20-22 carry GNSS/geometric altitude; 9-18 are barometric.
-            out_msg->altitude_is_geometric = (out_msg->type_code >= 20 &&
-                                              out_msg->type_code <= 22);
+            out_msg->altitude_is_geometric = (type_code >= 20 &&
+                                              type_code <= 22);
         }
 
         // Attempt CPR resolution through the pairing cache (+ optional receiver_ref).
@@ -836,7 +811,6 @@ static modes_result_t modes_decode_frame_internal(
             out_msg->has_position = true;
             out_msg->lat_deg      = lat;
             out_msg->lon_deg      = lon;
-            out_msg->on_ground    = false;
         }
         // Even without a resolved position, the altitude (and the fact that we
         // heard this aircraft) is useful, so we always return MODES_OK here.
@@ -864,7 +838,7 @@ static modes_result_t modes_decode_frame_internal(
 
     case MODES_MSG_SURFACE_POS:
     case MODES_MSG_OPSTATUS:
-        // Recognised but not decoded in the MVP; the ICAO/DF tagging above is
+        // Recognised but not decoded; the ICAO/DF tagging above is
         // still valid output for the traffic table to register the contact.
         return MODES_ERR_UNSUPPORTED_TC;
 
@@ -896,23 +870,6 @@ modes_result_t modes_decode_prevalidated_frame(
 /* ═══════════════════════════════════════════════════════════════════════════
  *  Diagnostics
  * ═══════════════════════════════════════════════════════════════════════════ */
-
-const char *modes_result_str(modes_result_t result)
-{
-    // Static strings; safe to return from any context (used for diagnostic reporting).
-    switch (result) {
-        case MODES_OK:                  return "MODES_OK";
-        case MODES_ERR_BAD_LEN:         return "MODES_ERR_BAD_LEN";
-        case MODES_ERR_BAD_CRC:         return "MODES_ERR_BAD_CRC";
-        case MODES_ERR_UNSUPPORTED_DF:  return "MODES_ERR_UNSUPPORTED_DF";
-        case MODES_ERR_UNSUPPORTED_TC:  return "MODES_ERR_UNSUPPORTED_TC";
-        case MODES_ERR_NO_POSITION:     return "MODES_ERR_NO_POSITION";
-        case MODES_ERR_CPR_REJECT:      return "MODES_ERR_CPR_REJECT";
-        case MODES_ERR_STALE_PAIR:      return "MODES_ERR_STALE_PAIR";
-        case MODES_ERR_NULL_ARG:        return "MODES_ERR_NULL_ARG";
-        default:                        return "MODES_ERR_UNKNOWN";
-    }
-}
 
 void modes_decode_get_stats(modes_decode_stats_t *out_stats)
 {

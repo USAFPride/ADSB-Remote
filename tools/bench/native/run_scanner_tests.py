@@ -212,7 +212,7 @@ static void run_scan(
     process_magnitude(
         samples, count,
         1000000, 2000000, 1000000,
-        clock_valid, 0, 0, false);
+        clock_valid, false);
 }
 
 
@@ -250,7 +250,7 @@ static void stream_feed(
 
     uint32_t consumed = process_magnitude(
         joined, total, us, 2000000u,
-        origin, valid, 0, 0, true);
+        origin, valid, true);
 
     demod_stream_save(
         s, joined, total, consumed,

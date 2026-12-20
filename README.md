@@ -149,7 +149,7 @@ The initial dependency resolution requires network access.
 
 ### Version 1.0.0 installation and recovery
 
-See the [release notes](docs/RELEASE_1_0_0.md) and [single-receiver maintenance plan](docs/HARDWARE_VALIDATION.md). The standard flash utilities below are unsuitable for this production window. Verify the active application, installed bootloader, partition layout and complete rollback image before considering an application-only replacement. Preserve configuration and both processors. Stop on storage errors. A factory reset destroys credentials and cannot roll back an application.
+Use the [validated profile builds and recovery gates](docs/HARDWARE_VALIDATION.md) for maintenance. Keep the [published release](docs/RELEASE_1_0_0.md) separate from this [unreleased cleanup](docs/LEGACY_REMOVAL.md). Verify the selected slot, complete rollback copy, bootloader and partition layout before considering any application replacement. A physical factory reset destroys credentials.
 
 ### Standard build
 
@@ -176,10 +176,7 @@ The project uses two 3 MiB OTA application partitions.
 
 | Utility | Purpose |
 |---|---|
-| `tools/set-target.bat` | Initialize the ESP32-P4 target |
-| `tools/build.bat` | Build firmware |
-| `tools/flash.bat` | Flash and monitor |
-| `tools/bfm.bat` | Build, flash and monitor |
+| `tools/validation/build_hardening.ps1` | Build and check one profile in a fresh directory |
 | `tools/monitor.bat` | Open serial console |
 | `tools/qc.bat` | Open read-only serial status monitor |
 
@@ -202,9 +199,7 @@ configuration, including increased socket capacity.
 The GitHub Actions workflow builds all three profiles and
 runs the offline Python regression suite.
 
-Signed firmware update support has separate configuration
-and security prerequisites. A maintenance-profile build
-does not establish signed OTA readiness.
+The optional activity LED controls and web firmware panel have been removed. The existing application slots remain in place for compatibility. Updates require separately approved local serial maintenance. The [DietPi example](docs/REMOTE_RECEIVER.md#dietpi-feeder-example) shows where to connect a downstream Beast listener.
 
 ## Configuration
 

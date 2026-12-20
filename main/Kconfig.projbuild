@@ -14,21 +14,6 @@ endmenu
 
 menu "ADSBin"
 
-    config ADSBIN_STATUS_LED_GPIO
-        int "Status LED GPIO (-1 to disable)"
-        default -1
-        help
-            GPIO driving the Phase-0 heartbeat LED. The right pin differs across
-            ESP32-P4 dev boards, so there is intentionally NO board default --
-            set this to your board's user LED. Leave it at -1 and the firmware
-            still proves life via the console heartbeat (no LED needed).
-
-    config ADSBIN_STATUS_LED_ACTIVE_LOW
-        bool "Status LED is active-low"
-        default n
-        help
-            Enable if the LED lights when the GPIO is driven LOW.
-
     config ADSBIN_AP_SSID
         string "WiFi setup AP SSID"
         default "ADSBin"
@@ -53,7 +38,7 @@ menu "ADSBin"
 
 endmenu
 
-menu "Remote ADS-B receiver (experimental)"
+menu "Remote ADS-B receiver"
     config ADSBIN_REMOTE_ENABLE
         bool "Remote receiver: Wi-Fi STA and Beast TCP"
         default n
@@ -71,24 +56,13 @@ menu "Remote ADS-B receiver (experimental)"
             USB losses or invisible SDR FIFO overruns can invalidate the clock.
             Keep OFF for production until timing and synchronization are tested.
             Known USB faults latch the output clock invalid until reboot.
-    config ADSBIN_MLAT_CALIBRATE_THROUGHPUT
-        bool "EXPERIMENTAL adapt Beast clock to measured USB throughput"
-        default n
-        depends on ADSBIN_MLAT_EXPERIMENTAL
-        help
-            Estimate the effective USB IQ-pair delivery rate over 10-second
-            windows and smooth it for 12 MHz Beast timestamps. The output
-            is zero until the first valid window. Rate changes preserve
-            timestamp continuity. WARNING: USB throughput is not the SDR
-            hardware sample clock. Missing RF samples can create hidden
-            timestamp errors, so this is diagnostic only, not MLAT-qualified.
     config ADSBIN_REMOTE_ALLOW_UNENCRYPTED_LAN
         bool "ALLOW UNENCRYPTED TCP (trusted LAN testing ONLY)"
         default n
         depends on ADSBIN_REMOTE_ENABLE
 endmenu
 
-menu "Remote WireGuard (experimental: P4 port required)"
+menu "Remote WireGuard"
     config ADSBIN_REMOTE_WIREGUARD
         bool "Enable experimental WireGuard"
         depends on ADSBIN_REMOTE_ENABLE || ADSBIN_WEB_HTTP_CONFIG
@@ -104,15 +78,4 @@ menu "Remote WireGuard (experimental: P4 port required)"
         help
             Requires a saved management IPv4 address. Keep disabled until
             ingress and return-route isolation have been packet-tested.
-endmenu
-
-
-menu "Signed firmware maintenance (experimental)"
-    config ADSBIN_WEB_SIGNED_OTA
-        bool "Enable signed web OTA uploads"
-        depends on SECURE_SIGNED_ON_UPDATE && BOOTLOADER_APP_ROLLBACK_ENABLE
-        default n
-        help
-            Requires a locally provisioned signing trust root and matching rollback-capable bootloader.
-            No unsigned upload mode. Do not enable before bench validation.
 endmenu

@@ -1,6 +1,6 @@
 /**
  * @file    wifi_link.c
- * @brief   Protected Wi-Fi SoftAP bring-up on the companion ESP32-C6 (plan S10).
+ * @brief   Protected Wi-Fi SoftAP bring-up on the companion ESP32-C6.
  *
  * @details
  *   The textbook ESP-IDF SoftAP sequence - NVS, netif, event loop,
@@ -20,7 +20,7 @@
  *   the esp_wifi_remote shim, not the in-core netif stubs; the surface is
  *   identical by design.
  *
- * @par Core affinity (plan S2)
+ * @par Core affinity
  *   CORE 1. One-shot bring-up from the housekeeping path; the Wi-Fi stack then
  *   runs on its own driver tasks. Nothing here touches the Core-0 DSP loop.
  *

@@ -13,6 +13,7 @@ for line in pathlib.Path(config_path).read_text().splitlines():
         config[key] = value
 
 expected = {
+    "CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ": "400",
     "CONFIG_IDF_TARGET": '"esp32p4"',
     "CONFIG_ESP32P4_REV_MIN_FULL": "301",
     "CONFIG_ESPTOOLPY_FLASHSIZE_16MB": "y",
@@ -22,9 +23,9 @@ expected = {
 }
 for key, value in expected.items():
     assert config.get(key) == value, f"{key}: expected {value}, got {config.get(key)}"
-for key in ("CONFIG_ADSBIN_REMOTE_ENABLE", "CONFIG_ADSBIN_MLAT_CALIBRATE_THROUGHPUT",
+for key in ("CONFIG_ADSBIN_REMOTE_ENABLE",
             "CONFIG_SECURE_BOOT", "CONFIG_SECURE_FLASH_ENC_ENABLED",
-            "CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK", "CONFIG_ADSBIN_WEB_SIGNED_OTA"):
+            "CONFIG_BOOTLOADER_APP_ANTI_ROLLBACK"):
     assert config.get(key) != "y", f"Unexpected enabled option: {key}"
 assert (config.get("CONFIG_ADSBIN_REMOTE_WIREGUARD") == "y") == (mode != "lan")
 assert (config.get("CONFIG_ADSBIN_WG_REMOTE_WEB") == "y") == (mode == "maintenance")
@@ -33,6 +34,7 @@ size = (build / "adsbin.bin").stat().st_size
 assert 0 < size <= 0x300000, f"Application too large: {size}"
 commands = json.loads((build / "compile_commands.json").read_text())
 assert not any("/components/sinks/" in x["file"].replace(chr(92), "/") for x in commands), "Legacy sink source compiled"
+assert not any(pathlib.Path(x["file"]).name == "web_ota.c" for x in commands)
 assert any(pathlib.Path(x["file"]).name == "adsbin_logging.c" for x in commands)
 mapping = (build / "adsbin.map").read_text(errors="replace")
 # GNU ld lists extracted archive members before discarded sections. An IDF

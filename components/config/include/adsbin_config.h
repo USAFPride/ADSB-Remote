@@ -4,7 +4,7 @@
  *
  * @details
  *   Single source of truth for all operator-tunable settings, persisted in
- *   NVS (plan §4.7). Mirrors LidarAGL's NVS philosophy: load defaults at boot,
+ *   NVS. Mirrors LidarAGL's NVS philosophy: load defaults at boot,
  *   allow override via serial command / hold-at-boot, commit back to flash.
  *
  *   Settings covered: tuner gain, receiver reference position, traffic table limits
@@ -17,7 +17,7 @@
  *     - Writers mutate via the typed setters (RAM only), then call
  *       config_commit() to flush dirty keys to NVS atomically.
  *
- * @par Core affinity (plan §2)
+ * @par Core affinity
  *   CORE 1 (config / housekeeping). Accessors are internally synchronized and
  *   safe from any task; commits perform flash I/O and must NOT be called from
  *   the Core-0 hard-real-time DSP path.

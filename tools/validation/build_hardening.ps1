@@ -10,7 +10,7 @@ if($mode -notin 'lan','vpn'){$d+=';tools/validation/sdkconfig.maintenance.defaul
 $b="build-validation-v1-$mode"
 $s="$b.config"
 if ((Test-Path -LiteralPath $b) -or (Test-Path -LiteralPath $s)) {throw 'Preserve existing builds. Use a clean workspace.'}
-if ((Get-FileHash -Algorithm SHA256 components/web_ui/index.html).Hash -ne '18f68698379b42275deacba4d09c2399e9c3973b71640f37863b942fc60b07de') {throw 'Use the approved LF web asset.'}
+if ((Get-FileHash -Algorithm SHA256 components/web_ui/index.html).Hash -ne 'ba2d370451359dffedb7b3fc6a9ec84a1aac64ecd9244d8f2a29947e6cb7a070') {throw 'Use the approved LF web asset.'}
 python tools/validation/check_release_lock.py
 if ($LASTEXITCODE){exit 1}
 python "$env:IDF_PATH/tools/idf.py" --no-ccache -B $b -D "SDKCONFIG=$s" -D "SDKCONFIG_DEFAULTS=$d" -D IDF_TARGET=esp32p4 build *> "$b.log"

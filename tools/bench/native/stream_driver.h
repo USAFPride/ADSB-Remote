@@ -37,7 +37,7 @@ int main(int argc, char **argv)
         uint64_t origin=pair-carry;
         int64_t us=carry ? stream.first_us : (int64_t)(pair/2);
         unsigned total=n+carry;
-        unsigned used=process_magnitude(mag,total,us,2000000,origin,true,0,0,true);
+        unsigned used=process_magnitude(mag,total,us,2000000,origin,true,true);
         if (used>total || total-used>DEMOD_STREAM_TAIL) return 4;
         demod_stream_save(&stream,mag,total,used,seq++,origin,us,true);
         pair+=n;

@@ -188,14 +188,6 @@ static inline bool modes_transport_unknown_icao_syndrome(const modes_icao_cache_
     return false;
 }
 
-static inline bool modes_transport_unknown_icao(const modes_icao_cache_t *cache,
-    const uint8_t *data,size_t len,int64_t now_us)
-{
-    uint32_t crc;
-    return adsbin_modes_crc_syndrome(data,len,&crc) &&
-        modes_transport_unknown_icao_syndrome(cache,data,now_us,crc);
-}
-
 /* At most one candidate bit. Never establish or renew ICAO trust. */
 static inline bool modes_transport_repair_ap_weak(const modes_icao_cache_t *cache,
     uint8_t *data,unsigned len,unsigned bit,int64_t now_us)

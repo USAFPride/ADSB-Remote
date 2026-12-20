@@ -27,7 +27,7 @@
  *   the whole namespace's dirty set atomically, so a power loss mid-commit can
  *   never leave us with a torn partial update of the visible config.
  *
- * @par Core affinity (plan §2)
+ * @par Core affinity
  *   Lives on CORE 1 (config / housekeeping). Accessors are safe from any task;
  *   config_commit() performs flash I/O and must not run on the Core-0 DSP path.
  *

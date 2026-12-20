@@ -34,7 +34,7 @@ extern "C" {
 
 /* ───────────────────────────────────────────────────────────────────────────
  *  Task priorities. The hard-real-time DSP chain sits above everything; the
- *  Core-1 consumers fan out below it so they can never starve Core 0 (S5.2).
+ *  Core-1 consumers fan out below it so they can never starve Core 0.
  * ─────────────────────────────────────────────────────────────────────────── */
 #define ADSBIN_PRIO_USB      (configMAX_PRIORITIES - 2)  /**< usb_rtlsdr RX (Core0). */
 #define ADSBIN_PRIO_DEMOD    (configMAX_PRIORITIES - 3)  /**< demod1090 DSP (Core0). */
@@ -86,7 +86,7 @@ typedef struct {
 esp_err_t adsbin_app_init(void);
 
 /**
- * @brief Create and core-pin every task in the S2 graph, then return.
+ * @brief Create and core-pin every task in startup, then return.
  *
  * Core 0: usb_rtlsdr RX + demod1090. Core 1: modes_decode, traffic, Beast,
  * status, config. In the Phase-0 scaffold this launches the dual-core liveness
@@ -95,12 +95,6 @@ esp_err_t adsbin_app_init(void);
  * @return ESP_OK on success, or an esp_err_t from task creation.
  */
 esp_err_t adsbin_app_start(void);
-
-/**
- * @brief Accessor for the singleton pipeline plumbing (handles for the tasks).
- * @return Pointer to the process-wide ::adsbin_pipeline_t (never NULL after init).
- */
-const adsbin_pipeline_t *adsbin_app_pipeline(void);
 
 #ifdef __cplusplus
 }

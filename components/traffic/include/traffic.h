@@ -1,12 +1,12 @@
 /**
  * @file    traffic.h
- * @brief   Traffic table manager — public contract (plan S4.4).
+ * @brief   Traffic table manager — public contract.
  *
  * @details
  *   Maintains the set of currently-tracked aircraft, keyed by 24-bit ICAO. It
  *   merges decoded ::adsb_msg_t updates into per-target ::traffic_target_t
  *   records, ages out stale targets, rejects invalid geographic positions, and
- *   serves consistent snapshots to the output sinks.
+ *   serves consistent snapshots to the map.
  *
  *   Positions arrive ALREADY RESOLVED (modes_decode owns CPR), so traffic stores
  *   absolute lat/lon and never holds even/odd CPR state.
@@ -18,7 +18,7 @@
  *
  * @par Core affinity / threading
  *   Core 1 (::ADSBIN_CORE_DECODE). traffic_ingest is the single writer (the
- *   decode task); sinks/status read via traffic_snapshot (preferred) or
+ *   traffic task). The map reads via
  *   traffic_iterate (callback under the lock). All are serialized by a per-
  *   instance mutex; the lock is NEVER taken from Core 0 and critical sections
  *   stay short (no logging / I/O under the lock).
@@ -31,7 +31,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 #include "esp_err.h"
-#include "adsbin_types.h"   /* adsb_msg_t, traffic_target_t, traffic_snapshot_t */
+#include "adsbin_types.h"   /* adsb_msg_t, traffic_target_t */
 #include "receiver_ref.h"        /* receiver_ref_t */
 
 #ifdef __cplusplus
@@ -49,17 +49,7 @@ typedef struct {
                                         Default 60000.                          */
     uint32_t position_stale_ms;    /**< Clear position (keep target) if the fix
                                         is older than this. Default 30000.      */
-    bool     enable_sanity_filter; /**< Legacy setting; geographic safety checks always on. */
 } traffic_config_t;
-
-/** @brief Outcome of one ingest (reported via out_result). */
-typedef enum {
-    TRAFFIC_INGEST_NEW = 0,          /**< Created a new target.                  */
-    TRAFFIC_INGEST_UPDATED,          /**< Merged into an existing target.        */
-    TRAFFIC_INGEST_POSITION_FIX,     /**< Merge produced a newly-valid position. */
-    TRAFFIC_INGEST_FILTERED_SANITY,  /**< Position rejected; other fields merged. */
-    TRAFFIC_INGEST_FULL_EVICTED,     /**< Table full; an old target was evicted. */
-} traffic_ingest_result_t;
 
 /** @brief Cumulative diagnostic counters (traffic_get_stats). */
 typedef struct {
@@ -96,19 +86,14 @@ void traffic_config_default(traffic_config_t *out_cfg);
 /** @brief Allocate + initialize an instance. @param cfg NULL => defaults. */
 esp_err_t traffic_init(const traffic_config_t *cfg, traffic_handle_t *out_handle);
 
-/** @brief Destroy an instance, free its table + mutex, invalidate the handle. */
-esp_err_t traffic_deinit(traffic_handle_t handle);
-
 /* ───────────────────────────────────────────────────────────────────────────
  *  Write path (single writer: the decode task)
  * ─────────────────────────────────────────────────────────────────────────── */
 
 /**
  * @brief Merge one decoded message into the target keyed by msg->icao.
- * @param out_result  May be NULL; reports what happened.
  */
-esp_err_t traffic_ingest(traffic_handle_t handle, const adsb_msg_t *msg,
-                         traffic_ingest_result_t *out_result);
+esp_err_t traffic_ingest(traffic_handle_t handle, const adsb_msg_t *msg);
 
 /** @brief Set the receiver reference for relative geometry.
  *  @param ref NULL or !valid disables relative geometry. */
@@ -124,29 +109,15 @@ esp_err_t traffic_set_receiver_ref(traffic_handle_t handle, const receiver_ref_t
 esp_err_t traffic_age(traffic_handle_t handle, int64_t now_us, uint32_t *out_expired_count);
 
 /* ───────────────────────────────────────────────────────────────────────────
- *  Read path (sinks / status)
+ *  Read path (map and status)
  * ─────────────────────────────────────────────────────────────────────────── */
-
-/** @brief Copy one target by ICAO. @return ESP_ERR_NOT_FOUND if not live. */
-esp_err_t traffic_get(traffic_handle_t handle, uint32_t icao, traffic_target_t *out_target);
-
-/**
- * @brief Copy all live targets into @p out_array (up to @p capacity).
- * @param out_count  Number copied. Preferred read path for sinks (no lock held
- *                   while iterating the copy). Size @p out_array via traffic_count().
- */
-esp_err_t traffic_snapshot(traffic_handle_t handle, traffic_target_t *out_array,
-                           size_t capacity, size_t *out_count);
 
 /** @brief Invoke @p visit once per live target under the lock. */
 esp_err_t traffic_iterate(traffic_handle_t handle, traffic_visit_fn visit,
                           void *user_ctx, size_t *out_visited);
 
-/** @brief Current number of live targets (cheap; for status LED / sizing). */
+/** @brief Current number of live targets. */
 size_t traffic_count(traffic_handle_t handle);
-
-/** @brief Number of live targets that currently hold a valid position. */
-size_t traffic_count_with_position(traffic_handle_t handle);
 
 /* ───────────────────────────────────────────────────────────────────────────
  *  Diagnostics / maintenance
@@ -154,9 +125,6 @@ size_t traffic_count_with_position(traffic_handle_t handle);
 
 /** @brief Copy cumulative counters. */
 esp_err_t traffic_get_stats(traffic_handle_t handle, traffic_stats_t *out_stats);
-
-/** @brief Remove all targets (cumulative stats preserved); for test/band reset. */
-esp_err_t traffic_clear(traffic_handle_t handle);
 
 #ifdef __cplusplus
 }

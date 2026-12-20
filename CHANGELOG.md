@@ -1,5 +1,12 @@
 # ADSB-Remote changelog
 
+## Unreleased
+
+- Simplify the single 1090 MHz receiver and aircraft table. The map retains position filtering, age, relative geometry and altitude type.
+- Remove optional power and traffic LED patterns. Keep the one-second temperature watchdog, peak, warnings and serial health.
+- Remove USB-throughput timestamp calibration, its diagnostic rate and the web firmware update panel, routes and trial code. Keep sample-count timing, the partition layout and local serial recovery gates.
+- Replace redundant Windows build and flash helpers with the validated profile procedure. Review the [engineering evidence](docs/LEGACY_REMOVAL.md) before hardware work.
+
 ## 1.0.0 · initial production release
 
 Changes since the PR #31 control include the RC2 hardening work and the public name change from ADSBin.

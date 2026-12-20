@@ -5,8 +5,7 @@
  * @details
  *   ADSBin uses ESP-IDF's ::esp_err_t everywhere so any IDF call's result flows
  *   straight through our APIs. This header adds an ADSBin-private range for the
- *   handful of domain errors that have no good IDF equivalent (no dongle, ring
- *   overflow, bad CRC, ...). The range is offset well clear of the IDF code
+ *   receiver errors (missing device and USB stall), outside the IDF error
  *   space to avoid collisions.
  *
  * @copyright Novabox / ADSBin. Receive-only, experimental, non-certified.
@@ -34,11 +33,6 @@ typedef esp_err_t adsbin_err_t;
 enum {
     ADSBIN_ERR_NO_DONGLE      = ADSBIN_ERR_BASE, /**< No RTL-SDR enumerated.     */
     ADSBIN_ERR_USB_STALL,                        /**< Bulk endpoint stalled.     */
-    ADSBIN_ERR_RING_OVERFLOW,                    /**< IQ ring full; block dropped.*/
-    ADSBIN_ERR_BAD_CRC,                          /**< Mode-S parity check failed. */
-    ADSBIN_ERR_CPR_INCOMPLETE,                   /**< Need the even/odd partner.  */
-    ADSBIN_ERR_NO_RECEIVER_REF,                        /**< Op needs a reference fix.  */
-    ADSBIN_ERR_TABLE_FULL,                       /**< Traffic table at capacity.  */
 };
 
 /**

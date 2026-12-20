@@ -341,9 +341,6 @@ esp_err_t device_security_request_restart(void) {
     }
     return ESP_OK;
 }
-void device_security_schedule_restart(void) {
-    (void)device_security_request_restart();
-}
 static void factory_reset(void) {
     if(__atomic_exchange_n(&resetting,true,__ATOMIC_ACQ_REL)) return;
     ESP_LOGW(TAG,"Physical factory reset requested");
