@@ -37,6 +37,7 @@ jobs:
         run: |
           exec >/dev/null 2>&1
           python3 -m compileall -q tools/bench
+          python3 tools/validation/test_validate.py
       - name: Run offline regression tests
         run: |
           exec >/dev/null 2>&1

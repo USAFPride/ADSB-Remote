@@ -1,17 +1,9 @@
 # ADSB-Remote development instructions
 
-Read [architecture](docs/ARCHITECTURE.md), [roadmap](docs/DEVELOPMENT_ROADMAP.md), [security policy](docs/SECURITY_POLICY.md), [performance baseline](docs/PERFORMANCE_BASELINE.md), [benchmark results](docs/BENCHMARK_RESULTS.md), [hardware validation](docs/HARDWARE_VALIDATION.md) and [third-party ledger](THIRD_PARTY.md) before changing firmware.
-
-## Workflow
-- Check git status, current branch, PR state and exact baseline SHA. Preserve unrelated edits; never reset, force-push or merge without operator authorization.
-- Advanced demodulation and direct write are closed. UAT, FIS-B and C6 upgrade work are abandoned. Follow the roadmap for v1.1.0 OpenVPN client work only after v1.0.0 publication.
-- Use the repository as source of truth. Reuse existing native replay and regression harnesses. Keep changes reviewable; record exact commands, results, failures, and untested assumptions.
-- ESP-IDF 6.0.3, ESP32-P4 revision >=3.01; validate LAN, VPN and maintenance profiles. Run the existing CI host and native regressions before proposing merge.
-- Prefer bounded processing, fixed-point arithmetic where beneficial, no allocations or blocking network operations in the RF hot path. Preserve sample continuity, queue behavior and Beast timestamp semantics. No silent false acceptance tradeoffs.
-- Read THIRD_PARTY.md before inspecting or adapting reference code. Preserve notices. No incompatible copyleft-derived firmware code; use independent specifications or compatible sources. External tools may be benchmarked separately.
-- Never write real credentials, deployment addresses, receiver coordinates, SDR serials, private captures or raw support logs into tracked files, commits, PRs or CI artifacts.
-- Local workspace builds and tests are allowed within operator-granted permissions. Ask before flashing hardware, opening serial sessions that may reset the board, accessing production hosts, changing firewalls, erasing storage, programming eFuses or modifying C6 firmware. No unrestricted shell/network access is required.
-- Do not add HTTPS, ForeFlight/GDL90 functionality, hardware-backed credential security or a generic C6 flash as part of the demodulation phase.
-
-## Commands
-Use an activated ESP-IDF shell. The authoritative CI sequence is [.github/workflows/remote-build.yml](.github/workflows/remote-build.yml). See [hardware validation](docs/HARDWARE_VALIDATION.md) for local commands. Host C tests require a suitable native compiler. Never report a test as passed unless executed or verified in CI.
+- Verify Git status, branch, PR state and baseline SHA. Preserve unrelated work. No reset, force-push or merge without operator authorization.
+- Read the architecture, roadmap, security policy, performance baseline, benchmark results, hardware validation and THIRD_PARTY.md before changing firmware. Advanced demodulation and direct write are closed. UAT, FIS-B and C6 upgrade work are abandoned. Follow the roadmap for OpenVPN only when explicitly in scope. No HTTPS, ForeFlight/GDL90, hardware-backed credentials or generic C6 flash during demodulation work.
+- Preserve bounded RF processing, continuity, queues and Beast sample timestamps. Prefer fixed point where beneficial. Avoid allocations and blocking network operations in the RF hot path. No silent false acceptance tradeoffs.
+- Read THIRD_PARTY.md before inspecting or adapting reference code. Preserve notices and licenses. Use independent specifications or compatible sources. No incompatible copyleft-derived firmware code.
+- Keep credentials, deployment addresses, receiver coordinates, SDR serials, private captures and raw support logs out of tracked files, commits, PRs and CI artifacts.
+- Local builds/tests within granted permissions are allowed. Ask before hardware flashing, serial sessions that may reset the board, production access, firewall changes, storage erasure, eFuses or C6 firmware changes. No unrestricted shell/network access is required.
+- Use the activated ESP-IDF 6.0.3 shell and P4 revision >=3.01. Run tools/validation/validate.ps1 with Quick, Development or Release as appropriate. Preserve LAN, VPN and Maintenance and existing CI coverage. The CI workflow remains the merge gate. Reuse only matching verified local results. Record commands, failures and untested assumptions. Never claim an unexecuted test passed.
