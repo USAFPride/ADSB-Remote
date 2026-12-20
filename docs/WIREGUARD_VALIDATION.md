@@ -77,7 +77,7 @@ Check unsigned/no-rollback builds do not expose upload or confirmation.
   flash security-enabled firmware without a tested serial recovery path.
 
 Do not start or modify production DietPi containers. Resume only the existing
-ADSBin test bridge and PiAware instance after local receiver validation.
+ADSB-Remote test bridge and PiAware instance after local receiver validation.
 
 ## Automated compile gate
 

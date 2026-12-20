@@ -1,6 +1,8 @@
 # Architecture
 
-ADSBin is a standalone ground-based 1090 MHz Mode S / ADS-B receiver, not an airborne GDL90/ForeFlight system. Target: Waveshare ESP32-P4-WIFI6-DEV-KIT, P4 rev 3.2 observed, 400 MHz, 16 MB flash and 32 MB PSRAM; onboard ESP32-C6 Wi-Fi via SDIO. Toolchain ESP-IDF 6.0.3, minimum P4 rev 3.01.
+For v1.0.0 the data path remains single-band and uses one USB SDR. The factory ESP32-C6 remains a Wi-Fi coprocessor. No C6 updater, second receiver, weather decoder or additional network service is part of these builds. The internal adsbin project name and persistent identifiers remain unchanged.
+
+ADSB-Remote is a standalone ground-based 1090 MHz Mode S / ADS-B receiver, not an airborne GDL90/ForeFlight system. Target: Waveshare ESP32-P4-WIFI6-DEV-KIT, P4 rev 3.2 observed, 400 MHz, 16 MB flash and 32 MB PSRAM; onboard ESP32-C6 Wi-Fi via SDIO. Toolchain ESP-IDF 6.0.3, minimum P4 rev 3.01.
 
 ```text
 Antenna -> RTL-SDR -> USB bulk IQ -> bounded IQ ring -> demodulation (core 0)
@@ -24,7 +26,7 @@ Downstream MLAT status -> authenticated-token feedback worker -> status display
 | Host and native regression | tools/bench |
 | Build validation | tools/validation |
 
-Current stream: unsigned interleaved 8-bit IQ, 2 MS/s (4 MB/s), 16,384 pairs per block, nominal block duration 8.192 ms. USB and DSP must never wait for the network. Preserve original physical sample origin when recovering timing hypotheses; invalidate timestamps on known acquisition discontinuities according to existing policy. Downstream feeder performs submission and MLAT processing; ADSBin does not independently compute network MLAT positions.
+Current stream: unsigned interleaved 8-bit IQ, 2 MS/s (4 MB/s), 16,384 pairs per block, nominal block duration 8.192 ms. USB and DSP must never wait for the network. Preserve original physical sample origin when recovering timing hypotheses; invalidate timestamps on known acquisition discontinuities according to existing policy. Downstream feeder performs submission and MLAT processing; ADSB-Remote does not independently compute network MLAT positions.
 
 Build profiles: LAN, VPN, maintenance. VPN never falls back to unencrypted LAN forwarding. Public map uses narrowly allowlisted read-only endpoints; private management remains authenticated.
 
@@ -78,3 +80,17 @@ Other candidates include ingress bursts, scheduler or tick delays, shared hardwa
 - New `pipeline_timing` shows monotonic end time, sampled frame depth at dequeue (remaining plus one, capped), frame overflow delta and per-interval peak decode age, Beast age and sender gap. Peaks are independently exchanged at each successful diagnostic sample, including Normal mode. Detailed and Debug print them every sample. Normal prints on drops or a late wakeup. Sampling can miss a full queue. The same drops also appear in RF statistics, so count them once. `auth_timing` uses the same boot-relative microseconds for acceptance, verification/storage calls and request completion. Account elapsed time includes storage, scheduling and instrumentation. Dispatch/release flags are transport results, not login outcomes.
 
 The [December reliability results](PRODUCTION_ACCEPTANCE.md#pr-31-extended-reliability-acceptance) cover concurrent login, reception and recovery. The worker serializes only verification requests. HTTPD still owns session issuance and the retry deadline. A successful result older than 60 seconds cannot issue a session. This age check does not cancel a stalled HTTPD callback.
+
+## Receiver integrity at version 1.0
+
+The USB host owns each transfer buffer until completion. Before resubmission, copy complete pairs to the borrowed ring slot. Save at most one unpaired I byte by value across successful transfers, including a zero-length completion. The next byte supplies Q. Sparse diagnostics skip that Q. Advance the pair index and block sequence even on ring overflow. A known drop leaves a measurable hole. Never estimate missing samples from callback time.
+
+For an unknown interruption, discard pending I and keep clock validity false for this boot. A separate gap flag stays pending through pressure until delivery. Demodulation clears its private tail before using that block even if validity was already false. This is the only demodulation task change. Sequence continues modulo 2^32 across restart. Full teardown wins over a simultaneous light restart. No task, buffer, threshold, recovery search, calibration or clock conversion change.
+
+The existing diagnostic levels and sampled counters remain available. Prior profiling and research images stay separate. The standard builds contain no new profiling loop. See [readiness](V1_READINESS.md) for resource limits.
+
+## RC2 recovery boundaries
+
+A failed completion can hide transferred bytes. Keep subsequent completions out of the ring until FIFO restart or a fresh device start. Successful short reads and software ring drops retain byte phase. See the [interruption matrix](USB_ACQUISITION_VALIDATION.md#rc2-interruption-matrix).
+
+The station reader runs at startup before HTTP and in the exclusive test worker. The single HTTP handler dispatches provisioning and configuration saves. The generic pair writer rejects active test and provisioning workers. Both paths publish the SSID last. Keep this serialization if the HTTP architecture changes. See [station save recovery](SECURITY_POLICY.md#station-save-recovery).

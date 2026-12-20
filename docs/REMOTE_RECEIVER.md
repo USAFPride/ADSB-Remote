@@ -1,6 +1,6 @@
 # Standalone ADS-B receiver deployment
 
-ADSBin is a ground-based 1090 MHz Mode S / ADS-B receiver
+ADSB-Remote is a ground-based 1090 MHz Mode S / ADS-B receiver
 running on the ESP32-P4.
 
 The receiver performs USB SDR acquisition, signal demodulation,
@@ -14,7 +14,7 @@ are forwarded using Beast TCP to an existing feeder service.
     |
 RTL-SDR
     |
-ESP32-P4 running ADSBin
+ESP32-P4 running ADSB-Remote
     |
 Wi-Fi
     |

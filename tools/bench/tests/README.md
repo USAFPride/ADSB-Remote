@@ -1,4 +1,4 @@
-# ADSBin offline host tests
+# ADSB-Remote offline host tests
 
 These standard-library Python tests validate the independent
 Mode S and CPR reference algorithms using local test data.
