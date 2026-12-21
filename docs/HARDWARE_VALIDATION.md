@@ -6,7 +6,7 @@ The [RC2 procedure](RC2_WINDOW.md) is historical. Read the [rollback correction]
 
 ## Acceptance checklist
 
-All current checks are **unperformed**. Use one record per exact image, board revision and profile. Record UTC windows, commit, binary and ELF hashes, CI run, counter deltas and pass/fail/blocked with reasons. Keep captures, identifiers and credentials private. Earlier [production results](PRODUCTION_ACCEPTANCE.md) apply only to the tested images.
+This is a reusable checklist, not a claim that every item was exercised. See the [December 2026 post-cleanup hardware acceptance](PRODUCTION_ACCEPTANCE.md#december-2026-post-cleanup-hardware-acceptance) for the operator-accepted Maintenance installation and its explicitly waived or untested items. Use one record per exact image, board revision and profile. Record UTC windows, commit, binary and ELF hashes, CI run, counter deltas and pass/fail/blocked with reasons. Keep captures, identifiers and credentials private. Earlier [production results](PRODUCTION_ACCEPTANCE.md) apply only to the tested images.
 
 ### Read-only verification and rollback gate
 

@@ -132,3 +132,55 @@ Two preserved 3 MiB slot reads agree. The 1,260,064-byte original application pr
 The 23,936-byte installed bootloader readback matched the earlier build-validation-maint loader byte for byte (SHA-256 81d4e8813beedb9660140c7136d4d632edc1344760dac8501846a83d21545b80). It differed from the rollback archive loader (b1f4b3af7d3db71bc9394fa5a9c4e739a40edcf07f061e7f77dc955bc2f33296). Six timestamp digits differ before the checksum and image digest. This finding describes historical bytes only.
 
 Do not relax the validator or treat an unexpected tail as disposable. For future work stop on mismatch, verify the actual device, security state, bootloader, selected slot, table and OTA records independently, and require two matching complete readbacks, independent recovery and a reviewed restoration plan for every affected sector including tail data. Verify full restoration byte for byte. An application rollback cannot undo credential changes.
+
+## December 2026 post-cleanup hardware acceptance
+
+**Disposition: accepted for continued production operation on the single tested receiver, by operator decision on December 21, 2026.** This is a local hardware acceptance of the exact Maintenance build below, not a new release or a blanket acceptance of other images or installations.
+
+### Build and installation identity
+
+| Item | Verified result |
+|---|---|
+| Clean GitHub source | `392b380cc8020b3b0e4de56d787c9d44f63f2bd2` |
+| Main CI | [50699334330](https://github.com/USAFPride/ADSB-Remote/actions/runs/50699334330), successful |
+| Board and build | Waveshare ESP32-P4-WIFI6-DEV-KIT, silicon revision 3.2, 400 MHz, ESP-IDF 6.0.3; Maintenance profile; app version 1.0.0 |
+| Application size | 1,252,112 bytes of 3,145,728 |
+| Application SHA-256 | `e08279b102a1809cea89503fc9b1161a89297460a12623e101b99575bdb69223` |
+| ELF SHA-256 | `d90aebc60841e7b47dbe4c5de9f69d62af3eeb8b6a0bf5f9663988ac07456218` |
+| Build checks | Dependency lock, 2,200 managed-component files, resolved configuration, image integrity and embedded ELF identity passed |
+
+The earlier strict archive comparison remained inapplicable because of the historical loader discrepancy and non-erased application tail. Separately authorized preinstallation inspection identified the installed loader and selected application, verified settled OTA selection and the partition table, and obtained two identical full-slot readbacks. Independent protected copies were hash-verified. The approved application-only installation accounted for its changed sector extent and preserved the remainder of the affected final sector and subsequent bytes. Full-slot readback matched the installation plan; loader, table and OTA metadata were unchanged. Startup confirmed the expected application identity. A restoration image was prepared and verified offline; actual restoration was not required or exercised. This does not relax the strict historical validator or authorize reuse of this procedure on a different device or image.
+
+### Operational checks
+
+The operator confirmed all eight non-disruptive functional checks and all six revised network recovery checks passed. The accepted scope included management authentication and logout, public map, retained settings, downstream Beast/FlightAware and MLAT operation, Wi-Fi and WireGuard recovery without cleartext fallback, and no unexpected restart during the checks. USB removal/reinsertion is outside the agreed acceptance scope. No factory reset, C6 update or physical USB fault trial was conducted.
+
+### Observed endurance and detailed telemetry
+
+Normal-mode evidence covered uptime through about 10 h 28 min, with 628 reporting windows, 375,086 cumulative validated frames, zero reported internal RF/traffic drops and 3,653 successful MLAT feedback requests out of 3,653. Detailed reporting later covered approximately 18 h 47 min through 20 h 40 min 48 s of receiver uptime. The 683 complete detailed windows totaled about 1 h 53 min 50 s; they are not a continuous record of the entire uptime.
+
+| Detailed-window measure | Observed result |
+|---|---|
+| Validated RF frames | 172,190 |
+| Traffic offered, processed and Beast sent | 172,189 each; separate RF and traffic reporting boundaries |
+| USB, DSP, frame, local and Beast drops | 0 each |
+| Beast offline frames | 0; connected in all 683 windows |
+| Sample rate | 1,999,980 SPS mean; 1,998,076–2,001,845 observed range |
+| Peak valid frames/s | 82.39 |
+| Maximum sampled frame queue depth | 6 |
+| Maximum decode / Beast age | 81.261 / 82.135 ms |
+| Free internal heap, first / last | 178,767 / 178,767 bytes; sampled minimum 178,639; largest block 135,168 unchanged |
+| Free PSRAM, first / last | 33,207,736 / 33,207,740 bytes; largest block 33,030,144 unchanged |
+| Cumulative MLAT feedback at final report | 7,229 successes / 7,229 attempts |
+
+No sustained memory decline or forwarding loss was observed in the detailed windows. Minimum-ever internal free heap declined from 149,660 to 148,688 bytes during that interval; this is a high-water statistic, not evidence of a continuing leak. Synchronization state was not continuously established by the captured logs. The operator observed coincident periods with no aircraft on this receiver and an independent production receiver, aligned with MLAT synchronization changes. This observation is consistent with limited traffic but does not prove causation.
+
+### Operator acceptance and limitations
+
+- Sustained MLAT operation is accepted by operator assumption, not as a demonstrated uninterrupted synchronization record; feedback success is distinct from synchronization.
+- Temperature stability is operator-confirmed; no further temperature testing was requested.
+- The planned 24-hour and extended 48–50-hour soak thresholds and incomplete matched performance comparison were waived for this installation, not recorded as passed. Historical extended reliability results remain specific to their original images.
+- USB removal was excluded from scope; physical factory reset, spare-device claim and actual rollback remain unverified for this image. Factory C6 warning remains an accepted unresolved limitation.
+- No further hardware testing, firmware change, rebuild, reflash or release is required for this closeout. Preserve private evidence and recovery copies. Future installations still require their own review and applicable gates.
+
+The published `v1.0.0` tag and its application archive remain distinct from this locally built post-release Maintenance image. This record supports only the tested ground receiver deployment; it is not aviation safety certification.
