@@ -1,5 +1,7 @@
 # Standalone ADS-B receiver deployment
 
+For installation or replacement, identify the exact profile, board and approved artifacts first. Follow the [hardware and rollback gates](HARDWARE_VALIDATION.md). Keep existing installations unchanged while identity or recovery remains uncertain. Preserve credentials and use a trusted management network.
+
 ADSB-Remote is a ground-based 1090 MHz Mode S / ADS-B receiver
 running on the ESP32-P4.
 

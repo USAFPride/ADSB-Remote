@@ -4,7 +4,31 @@ There is one production receiver on COM5. No device action is authorized by this
 
 The [RC2 procedure](RC2_WINDOW.md) is historical. Read the [rollback correction](PRODUCTION_ACCEPTANCE.md#historical-rollback-correction) before any new plan. Its offline checks bind the original RC2 bytes to the original rollback archive. The snippets below document the earlier build context. Never substitute fresh output for the approved hashes.
 
+## Acceptance checklist
+
+All current checks are **unperformed**. Use one record per exact image, board revision and profile. Record UTC windows, commit, binary and ELF hashes, CI run, counter deltas and pass/fail/blocked with reasons. Keep captures, identifiers and credentials private. Earlier [production results](PRODUCTION_ACCEPTANCE.md) apply only to the tested images.
+
+### Read-only verification and rollback gate
+
+- [ ] Complete the [single-receiver gates](#single-receiver-gates) below in order. First verify the protected archive offline with `python tools/validation/verify_rollback.py "$archive"`. This checks application, embedded ELF identity, loader and table. It cannot identify a live device.
+- [ ] Obtain separate authorization for read-only inspection including possible resets and downtime. Confirm recovery arrangements, board identity, flash security and normal boot evidence. Use the exact region lengths and filenames below. Reconcile boot offset with both OTA records and table before accepting the two full active-slot reads. Keep SHA-256 manifests and independent protected copies. Return the receiver to service and confirm normal operation. No writes or NVS collection.
+- [ ] Run the strict offline gate below only against its intended prior image. Stop on any mismatch. For a different installation obtain independently reviewed matching evidence. The [historical loader and tail findings](PRODUCTION_ACCEPTANCE.md#historical-rollback-correction) remain disqualifying. Neither a matching prefix nor timestamp differences prove interchangeability. Preserve all tail bytes, whose origin is unknown.
+- [ ] Before any separately approved trial require an independent recovery path and reviewed sector-by-sector restoration plan, including interrupted writes, different image extents and untouched regions. Require approval for restoration itself. Verify restored full-slot bytes, loader, table and OTA against original reads and recheck boot, settings and forwarding. Application recovery cannot restore credentials.
+
+### Operational acceptance
+
+Use existing telemetry where available. A read-only window does not authorize trials, interruptions, configuration changes or reset tests. Schedule fault cases separately on approved equipment, outside the soak. Apply all [production gates](PRODUCTION_ACCEPTANCE.md), including the spare-device claim/reset requirement. Never reset credentials on the sole receiver or modify C6.
+
+- [ ] Verify protected management rejects unauthenticated requests, login/logout invalidates the session, failed login isolation holds under load and public map data ages without exposing secrets. Check saved settings and protected setup access.
+- [ ] Compare matched RF windows after warmup. Require normal 2 MS/s operation, no sustained lag or steady USB, DSP, local, frame or Beast losses and no growing queues. Check bounded USB recovery and invalid timing after unknown loss as specified below.
+- [ ] Confirm ordered Beast reception at the downstream receiver. Check Wi-Fi reconnect and forwarding recovery, then WireGuard interruption and recovery with restricted routes and zero cleartext fallback. Record Hosted SDIO errors separately.
+- [ ] Verify fresh MLAT feedback, downstream synchronization and sample timing after recovery. Investigate recurring ordering errors and duplicates. Record insufficient aircraft as inconclusive.
+- [ ] Run **24 uninterrupted hours** plus a separate busy-traffic check. Compare hourly heap minima, largest blocks, PSRAM, task delays, temperatures, loss, reconnects and resets against baseline. Stop on sustained decline, unexplained losses, overheating or reboot. Restart the soak after interruption. Retain the longer 48–50 hour gate for comparable reliability claims.
+- [ ] Record open C6 compatibility and recovery concerns, missing evidence and operator disposition. A blocked recovery gate prevents deployment regardless of soak results.
+
 ## Cleanup acceptance and rollback in PowerShell ISE
+
+Historical candidate-specific examples follow. The current checklist above governs maintenance review.
 
 This is an offline review procedure. The [historical correction](PRODUCTION_ACCEPTANCE.md#historical-rollback-correction) records a different installed loader and a non-erased tail. The [candidate](LEGACY_REMOVAL.md) also changes the application sector count. The historical RC2 write block is inapplicable. Stop before any device operation. Neither the test archive nor a successful build proves the installed identity.
 
@@ -105,20 +129,7 @@ Get-FileHash "$vault/slot1.bin","$vault/slot2.bin","$vault/ota.bin"
 
 5. Require explicit approval for both the candidate write and immediate rollback. Reconfirm identity, hashes, unchanged OTA and offset immediately beforehand. Confirm IDF, chip revision, image format and size compatibility with the verified installed loader. Keep generated loaders out of the procedure. Only one candidate application write in the confirmed active slot is proposed. Never cycle LAN, VPN or research builds. An interrupted in-place update can leave no bootable selected application. Require a verified way to re-enter local download mode without a running application. Verify written bytes, normal boot offset, version, ELF, configuration, service recovery and unchanged OTA metadata before continuing.
 6. Stop and recover on interruption, mismatch, boot loop, missing credentials, security failure, forwarding failure, recurring timing errors, unexpected drops, unstable memory or thermal trouble. Use only the authorized complete saved slot at the original verified offset, including restoration of any longer candidate tail. Verify full-slot SHA-256 against the saved copy, table and OTA hashes, boot identity, credentials and service status. Never repeatedly retry or erase storage. If any prerequisite changes, stop for a separate recovery decision. Without explicit approval to retain the candidate, restore the prior image within the window.
-7. Collect equal 30-minute baseline and candidate windows after excluding five minutes of warmup each. Keep gain, logging, management activity and network conditions comparable. Use the existing counters and record deltas with load. Separate intentional interruptions from steady operation. Check acquisition, clock validity, timestamp rollover, forwarding order, station, tunnel, feedback, login and UI. Authorize disruptive fault trials separately. Require zero steady USB, frame, local and Beast drops, no recurring order or duplicate regressions, stable queue occupancy and memory floors, normal temperature and no new resets. Invalidate inconclusive comparisons. Use an approved 12?24 hour soak and a comparable extended reliability run before extending the older endurance claim. No performance comparison requires extra images for this correctness release.
-
-## Acceptance checklist
-- Exact firmware SHA and passed CI; expected hardware, SDR and sample rate.
-- Saved settings persist; protected AP and authenticated controls; public map limited to allowed fields.
-- USB continuity and recovery, no normal-operation USB/DSP/local/Beast drops, no pressure-induced sustained lag.
-- Stable internal/PSRAM memory and temperature; no unexplained restarts.
-- Wi-Fi failure rollback and recovery, VPN recovery, Beast and MLAT feedback recovery; no plaintext fallback in VPN mode.
-- Downstream PiAware synchronization and timestamp continuity; distinguish aircraft scarcity from timestamp faults. Recurring out-of-order timestamps after startup are investigated.
-- 12–24 h uninterrupted soak, then heavier traffic validation; preserve exact logs privately.
-- Factory reset is excluded on this sole production receiver.
-- C6 warning retained until exact board-compatible firmware and recovery verified.
-
-Use [production acceptance](PRODUCTION_ACCEPTANCE.md) for detailed existing gates. Record pass/fail/not tested per SHA, not per branch name. No physical test is implied by a successful compile.
+7. Collect equal 30-minute baseline and candidate windows after excluding five minutes of warmup each. Keep gain, logging, management activity and network conditions comparable. Use the existing counters and record deltas with load. Separate intentional interruptions from steady operation. Check acquisition, clock validity, timestamp rollover, forwarding order, station, tunnel, feedback, login and UI. Authorize disruptive fault trials separately. Require zero steady USB, frame, local and Beast drops, no recurring order or duplicate regressions, stable queue occupancy and memory floors, normal temperature and no new resets. Invalidate inconclusive comparisons. Use an approved 24 hour soak and a comparable extended reliability run before extending the older endurance claim. No performance comparison requires extra images for this correctness release.
 
 ## Consolidated verification
 

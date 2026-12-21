@@ -1,5 +1,7 @@
 # Architecture
 
+The maintained data paths are direct LAN and restricted WireGuard. VPN failure must never redirect protected traffic to LAN. Keep management on a trusted network and preserve the public map boundary. See [maintenance scope](DEVELOPMENT_ROADMAP.md).
+
 The ESP32-P4 uses one USB SDR. The factory ESP32-C6 remains the Wi-Fi coprocessor. The internal adsbin project name and persistent identifiers remain unchanged.
 
 ADSB-Remote is a ground-based 1090 MHz Mode S / ADS-B receiver. The Waveshare ESP32-P4-WIFI6-DEV-KIT has 16 MB flash and 32 MB PSRAM. The validated profiles use ESP-IDF 6.0.3, 400 MHz and minimum P4 revision 3.01. The observed board is revision 3.2.
