@@ -1,6 +1,6 @@
 # Legacy removal engineering record
 
-Unreleased local branch `refactor/remove-remaining-legacy`. GitHub main and v1.0.0, local main and the peeled tag resolved to `382ff8bd52d515e2c5f29a3bf09f5a635f98e3ab`, tree `0d96c0868878488818ee03da079feff5cbb4d4d1`. The merge base was identical. The initial checkout was clean. GitHub reported no open PRs at inspection. The sandbox denied a worktree ref lock and direct Git network access, so a separate local clone and the GitHub connector supplied the checkout and live checks. No tag, release, trust setting, OpenVPN branch or hardware changed. OpenVPN work resumes only after review and merge.
+Unreleased local branch `refactor/remove-remaining-legacy`. GitHub main and v1.0.0, local main and the peeled tag resolved to `382ff8bd52d515e2c5f29a3bf09f5a635f98e3ab`, tree `0d96c0868878488818ee03da079feff5cbb4d4d1`. The merge base was identical. The initial checkout was clean. GitHub reported no open PRs at inspection. The sandbox denied a worktree ref lock and direct Git network access, so a separate local clone and the GitHub connector supplied the checkout and live checks. No tag, release, trust setting, OpenVPN branch or hardware changed. The former OpenVPN plan was superseded by the [maintenance decision](DEVELOPMENT_ROADMAP.md).
 
 ## Source removal inventory
 

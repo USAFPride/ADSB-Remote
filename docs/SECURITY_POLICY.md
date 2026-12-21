@@ -1,5 +1,18 @@
 # Security policy and development constraints
 
+## Maintenance advisory review
+
+At main `9fa1567f`, the [lock](../dependencies.lock) and [historical link inventory](../THIRD_PARTY.md#pr-31-profile-inventory) support the following limited assessment.
+
+- ESP-IDF 6.0.3 is listed as patched for the [OpenThread border router issue](https://github.com/espressif/esp-idf/security/advisories/GHSA-c26h-gm53-qg83). The receiver does not serve as a Thread border router.
+- cJSON 1.7.19~2 is beyond the affected range of [CVE-2023-53154](https://nvd.nist.gov/vuln/detail/CVE-2023-53154).
+- ESPHome libsodium 1.10021.12 has a cached port header reporting 1.0.21. [Upstream release notes](https://github.com/jedisct1/libsodium/releases/tag/1.0.21-RELEASE) describe the point validation fix. Confirm the packaged source includes the [CVE-2025-69277](https://nvd.nist.gov/vuln/detail/CVE-2025-69277) fix before closing that review. A version header alone cannot prove patch inclusion.
+- Exact advisory coverage remains incomplete for ESPHome WireGuard 0.4.8, Hosted 2.13.1, Wi-Fi Remote 1.6.5, USB 1.6.1, EPPP Link 1.1.6, Serial Slave Link 1.1.2 and Wi-Fi Remote over EPPP 0.3.3. The last three were resolver-only in the recorded maps. Factory C6 firmware identity remains unresolved.
+
+Before distribution, refresh vendor and package advisories against exact source revisions, nested dependencies and linked profiles. Record applicability and remediation evidence privately for sensitive findings. This spot check establishes no reason to change the lock and provides no blanket clearance.
+
+## Operating constraints
+
 Accepted threat model: controlled physical placement, trusted local management, restricted remote connectivity. Physical flash extraction or unauthorized firmware may reveal credentials. Local HTTP itself is plaintext. Do not describe this device as physically tamper-resistant or as providing encrypted HTTP.
 
 Retain AES-256-GCM reversible secret vault with ordinary NVS key, salted PBKDF2-HMAC-SHA256 administrator password hashing (200,000 rounds), protected per-device setup AP, authenticated private management, masked credentials, bounded public map status, restricted WireGuard routes and explicit physical factory reset. Hardware-backed NVS, secure boot, full flash encryption and permanent debug restrictions are deferred. HTTPS is excluded. Do not erase NVS on initialization errors or change partitions/eFuses without explicit approval.

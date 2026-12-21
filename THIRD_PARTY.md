@@ -1,7 +1,7 @@
 # Third-Party Code & License Compliance
 
 This file tracks the provenance and license of every piece of outside code, data, or
-design incorporated into **ADSBin**. Keep it current: **every time** borrowed code lands
+design incorporated into **ADSB-Remote**, including its ADSBin base. Keep it current: **every time** borrowed code lands
 in the repo, add a row and drop the upstream license text in `licenses/`.
 
 > ADSBin itself is offered under the **[PolyForm Noncommercial License 1.0.0](LICENSE.md)**.
@@ -40,6 +40,18 @@ non-distributed bench builds this conflict is dormant — but resolve it before 
 your bench.
 
 ---
+
+## How to read the ledger
+
+| Category | Scope and evidence |
+|---|---|
+| Inherited implementation | ADSBin receiver foundation, RTL-SDR integration and decoder lineage. Preserve the Novabox required notice and applicable dump1090 author notices even in modified files. |
+| Project work | Remote Beast forwarding, MLAT feedback integration, restricted routing, management, public map and regression tooling. These areas can include modified inherited code. The [cleanup record](docs/LEGACY_REMOVAL.md) documents removals. |
+| Firmware dependencies | Distinguish SDK and managed code pulled into the image from packages only resolved in the lock. See the [profile inventory](#pr-31-profile-inventory) and nested notices below. |
+| External references | Offline comparisons, including readsb benchmarks, do not grant permission to copy code. Check the [reference review](#version-10-offline-reference-audit) before reuse. |
+| Downstream applications | DietPi, Docker, readsb/Ultrafeeder and PiAware run outside the receiver and retain separate terms. See [deployment](docs/REMOTE_RECEIVER.md). |
+
+[PolyForm Noncommercial 1.0.0](LICENSE.md) remains in effect for the project (SPDX identifier `PolyForm-Noncommercial-1.0.0`). Preserve file-specific terms. Apply SPDX identifiers only to established scopes. A grant from one contributor cannot settle other holders' rights.
 
 ## Component ledger
 

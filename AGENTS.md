@@ -1,7 +1,7 @@
 # ADSB-Remote development instructions
 
 - Verify Git status, branch, PR state and baseline SHA. Preserve unrelated work. No reset, force-push or merge without operator authorization.
-- Read the architecture, roadmap, security policy, performance baseline, benchmark results, hardware validation and THIRD_PARTY.md before changing firmware. Advanced demodulation and direct write are closed. UAT, FIS-B and C6 upgrade work are abandoned. Follow the roadmap for OpenVPN only when explicitly in scope. No HTTPS, ForeFlight/GDL90, hardware-backed credentials or generic C6 flash during demodulation work.
+- Read the architecture, roadmap, security policy, performance baseline, benchmark results, hardware validation and THIRD_PARTY.md before changing firmware. Advanced demodulation and direct write are closed. UAT, FIS-B and C6 upgrade work are abandoned. Focus on stabilization and maintenance. OpenVPN development is abandoned. See the roadmap for community review requirements. No HTTPS, ForeFlight/GDL90, hardware-backed credentials or generic C6 flash during demodulation work.
 - Preserve bounded RF processing, continuity, queues and Beast sample timestamps. Prefer fixed point where beneficial. Avoid allocations and blocking network operations in the RF hot path. No silent false acceptance tradeoffs.
 - Read THIRD_PARTY.md before inspecting or adapting reference code. Preserve notices and licenses. Use independent specifications or compatible sources. No incompatible copyleft-derived firmware code.
 - Keep credentials, deployment addresses, receiver coordinates, SDR serials, private captures and raw support logs out of tracked files, commits, PRs and CI artifacts.

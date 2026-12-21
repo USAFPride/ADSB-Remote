@@ -1,5 +1,7 @@
 # ADSB-Remote
 
+**Maintenance phase.** Work focuses on stability, security and confirmed defects. See [priorities and community PR requirements](docs/DEVELOPMENT_ROADMAP.md) and the [operator acceptance procedure](docs/HARDWARE_VALIDATION.md).
+
 A dedicated, low-power, ESP32-based ground receiver using a software-defined radio (SDR) for 1090 MHz Mode S and ADS-B reception, with Beast TCP forwarding, optional WireGuard transport, MLAT support and remote management without requiring a general-purpose computer at the antenna location.
 
 Formerly **ADSBin**. Version 1.0.0 is the initial ADSB-Remote production release. Existing configuration keys, setup network names, protocol identifiers and the adsbin.bin and adsbin.elf filenames remain compatible. This project retains the original ADSBin and Novabox.Works attribution.
@@ -149,7 +151,7 @@ The initial dependency resolution requires network access.
 
 ### Version 1.0.0 installation and recovery
 
-Use the [validated profile builds and recovery gates](docs/HARDWARE_VALIDATION.md) for maintenance. Keep the [published release](docs/RELEASE_1_0_0.md) separate from this [unreleased cleanup](docs/LEGACY_REMOVAL.md). Verify the selected slot, complete rollback copy, bootloader and partition layout before considering any application replacement. A physical factory reset destroys credentials.
+Use the [validated profile builds and recovery gates](docs/HARDWARE_VALIDATION.md) for maintenance. Keep the [published release](docs/RELEASE_1_0_0.md) separate from the [subsequent source cleanup](docs/LEGACY_REMOVAL.md). A checkout of main is not a verified installation or rollback image. No device operation is authorized by these instructions. Verify the selected slot, complete rollback copy, bootloader and partition layout before considering any application replacement. A physical factory reset destroys credentials.
 
 ### Standard build
 

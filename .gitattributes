@@ -2,7 +2,7 @@
 * text=auto
 
 # Preserve original license and attribution file bytes.
-/LICENSE.md -text -filter -ident
+/LICENSE.md -text -filter -ident whitespace=cr-at-eol
 /licenses/*.txt -text -filter -ident
 
 # Embedded verbatim by ESP-IDF. Keep the same bytes on Windows and Linux.

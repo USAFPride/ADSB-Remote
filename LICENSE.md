@@ -11,20 +11,20 @@ Required Notice: Copyright 2026 D Everett Hinton — Novabox.Works (https://nova
 > This summary is for convenience only and has **no legal force**. The binding terms are the
 > numbered sections below.
 
-- ✅ **Use it freely for any *noncommercial* purpose** — personal projects, hobby flying,
+- ✅ **Use it freely for any *noncommercial* purpose** — personal projects, ground reception,
   study, research, tinkering, education, non-profits, and government/public-safety use.
 - ✅ **Copy, modify, and share it** — as long as it's still for a noncommercial purpose and you
   pass these same terms (and the `Required Notice` above) along with it.
 - ❌ **No commercial use without a separate license.** Selling units, charging for it, or using it
   inside a paid product/service is **not** covered here.
-- ⚠️ **No warranty.** It's a *receive-only, advisory* ADS-B traffic-awareness aid for
-  experimental aircraft, provided "as is." See [No Liability](#no-liability) below **and the
+- ⚠️ **No warranty.** It's an experimental *receive-only* ground station for
+  1090 MHz traffic observation, provided "as is." See [No Liability](#no-liability) below **and the
   separate, more detailed [DISCLAIMER.md](DISCLAIMER.md)** — experimental/advisory use only,
   not certified, not a collision-avoidance system, not a substitute for see-and-avoid or pilot
   judgment, use at your own risk.
 
-> ⚠️ **Third-party code & license compatibility.** ADSBin builds on outside open-source work
-> (RTL-SDR control, ADS-B/UAT decoding, GDL90, ESP-IDF). Some of that work is licensed under
+> ⚠️ **Third-party code & license compatibility.** ADSB-Remote includes inherited ADSBin work and external components
+> (RTL-SDR control, 1090 MHz Mode S and ADS-B decoding, ESP-IDF). Some of that work is licensed under
 > terms (e.g. **GPLv3**) that may be **incompatible** with this PolyForm Noncommercial License.
 > Before any such code is incorporated or anything is distributed, resolve the conflict — see
 > **[THIRD_PARTY.md](THIRD_PARTY.md)**. This notice does not waive any third party's rights.
@@ -32,7 +32,7 @@ Required Notice: Copyright 2026 D Everett Hinton — Novabox.Works (https://nova
 ### Want to use it commercially?
 
 Commercial use is available — just ask. Contact **Novabox.Works** at <https://novabox.works/>
-to arrange a commercial license. (Complete, ready-to-fly units are sold there too.)
+to arrange a commercial license.
 
 ---
 
