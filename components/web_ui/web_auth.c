@@ -8,6 +8,7 @@
 #include "freertos/task.h"
 #include "device_security.h"
 #include "remote_wireguard.h"
+#include "wifi_link.h"
 #include "esp_netif.h"
 #include "esp_log.h"
 #include "esp_random.h"
@@ -446,6 +447,70 @@ static esp_err_t change(httpd_req_t *r) {
     httpd_resp_set_hdr(r,"Set-Cookie","ads_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict");
     return json(r,"{\"saved\":true,\"restart\":false}");
 }
+static void clear_secret(void *ptr,size_t len) {
+    volatile unsigned char *p=ptr;
+    while(len--) *p++=0;
+}
+static esp_err_t ap_password(httpd_req_t *r) {
+    if(r->method==HTTP_GET) {
+        if(!web_auth_require(r)) return ESP_OK;
+        char pass[64]={0};
+        esp_err_t err=device_security_get_secret("ap_pass",pass,sizeof(pass));
+        cJSON *response=cJSON_CreateObject();
+        if(!response) {clear_secret(pass,sizeof(pass));return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory");}
+        bool configured=err==ESP_OK && pass[0]!=0;
+        cJSON_AddBoolToObject(response,"configured",configured);
+        if(configured)cJSON_AddStringToObject(response,"password",pass);
+        clear_secret(pass,sizeof(pass));
+        char *out=cJSON_PrintUnformatted(response);cJSON_Delete(response);
+        if(!out)return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory");
+        httpd_resp_set_type(r,"application/json");httpd_resp_set_hdr(r,"Cache-Control","no-store");
+        esp_err_t result=httpd_resp_sendstr(r,out);clear_secret(out,strlen(out));cJSON_free(out);return result;
+    }
+    if(!web_auth_require(r)) return ESP_OK;
+    cJSON *root=read_json(r);
+    const char *pass=root?field(root,"password"):NULL;
+    bool generate=root && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root,"generate"));
+    char generated[64]={0};
+    char selected[64]={0};
+    if(generate) {
+        static const char alphabet[]="ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789-_!";
+        uint8_t random[32];
+        esp_fill_random(random,sizeof(random));
+        for(size_t i=0;i<32;i++) generated[i]=alphabet[random[i]%(sizeof(alphabet)-1)];
+        clear_secret(random,sizeof(random));
+        pass=generated;
+    }
+    bool valid=pass && strlen(pass)>=8 && strlen(pass)<=63;
+    if(valid) for(const unsigned char *p=(const unsigned char*)pass;*p;p++)
+        if(*p<32 || *p>126) {valid=false;break;}
+    if(valid) memcpy(selected,pass,strlen(pass)+1);
+    esp_err_t err=valid?wifi_link_set_ap_password(selected):ESP_ERR_INVALID_ARG;
+    if(root) {
+        for(cJSON *item=root->child;item;item=item->next)
+            if(cJSON_IsString(item)&&item->valuestring)clear_secret(item->valuestring,strlen(item->valuestring));
+        cJSON_Delete(root);
+    }
+    if(err!=ESP_OK) {clear_secret(generated,sizeof(generated));clear_secret(selected,sizeof(selected));}
+    if(err==ESP_ERR_INVALID_ARG) return bad(r,"AP password must be 8-63 printable ASCII characters");
+    if(err==ESP_ERR_INVALID_STATE) {httpd_resp_set_status(r,"409 Conflict");return httpd_resp_sendstr(r,"Setup AP is unavailable");}
+    if(err!=ESP_OK) return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Could not apply AP password");
+    httpd_resp_set_type(r,"application/json");
+    cJSON *response=cJSON_CreateObject();
+    if(!response) {clear_secret(generated,sizeof(generated));clear_secret(selected,sizeof(selected));return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory");}
+    cJSON_AddBoolToObject(response,"saved",true);
+    cJSON_AddStringToObject(response,"password",selected);
+    char *out=cJSON_PrintUnformatted(response);
+    cJSON_Delete(response);
+    clear_secret(generated,sizeof(generated));
+    clear_secret(selected,sizeof(selected));
+    if(!out) return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory");
+    httpd_resp_set_hdr(r,"Cache-Control","no-store");
+    esp_err_t result=httpd_resp_sendstr(r,out);
+    clear_secret(out,strlen(out));
+    cJSON_free(out);
+    return result;
+}
 esp_err_t web_auth_register(httpd_handle_t server) {
     const httpd_uri_t routes[]={
         {.uri="/api/auth/state",.method=HTTP_GET,.handler=state},
@@ -453,6 +518,8 @@ esp_err_t web_auth_register(httpd_handle_t server) {
         {.uri="/api/auth/logout",.method=HTTP_POST,.handler=logout},
         {.uri="/api/auth/password",.method=HTTP_POST,.handler=change},
         {.uri="/api/auth/login",.method=HTTP_POST,.handler=login},
+        {.uri="/api/security/ap-password",.method=HTTP_GET,.handler=ap_password},
+        {.uri="/api/security/ap-password",.method=HTTP_POST,.handler=ap_password}
     };
     for(unsigned i=0;i<sizeof(routes)/sizeof(routes[0]);i++) {
         esp_err_t e=httpd_register_uri_handler(server,&routes[i]);

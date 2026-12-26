@@ -80,6 +80,9 @@ esp_err_t wifi_link_start_ap(const wifi_link_ap_cfg_t *cfg);
  */
 bool wifi_link_is_up(void);
 
+/** Apply and securely persist an explicitly selected WPA2 setup AP password. */
+esp_err_t wifi_link_set_ap_password(const char *password);
+
 #ifdef __cplusplus
 }
 #endif

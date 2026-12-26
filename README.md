@@ -227,6 +227,14 @@ The receiver stores runtime preferences in persistent
 device storage. Sensitive credential handling is provided
 by the device security component.
 
+The authenticated **System → Security** page can set or
+generate a WPA2 password for the setup access point. The
+password is stored in the encrypted credential vault and
+restored at boot. Applying a replacement disconnects clients
+currently using the setup AP; station Wi-Fi and receiver
+services continue running. See the
+[setup AP security acceptance record](docs/SETUP_AP_SECURITY.md).
+
 Do not put actual deployment addresses, Wi-Fi passwords,
 VPN credentials, private keys or receiver exports into
 repository files.

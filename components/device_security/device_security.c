@@ -101,7 +101,7 @@ static esp_err_t account_read(account_t *a) {
     return e;
 }
 static const char *const secret_keys[] = {
-    "wifi_pass", "wg_private", "wg_psk", "mlat_fb_token"
+    "wifi_pass", "wg_private", "wg_psk", "mlat_fb_token", "ap_pass"
 };
 
 /* An unreadable or incomplete vault is not a fresh installation. */

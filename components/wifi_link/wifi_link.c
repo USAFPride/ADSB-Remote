@@ -187,12 +187,20 @@ esp_err_t wifi_link_start_ap(const wifi_link_ap_cfg_t *cfg)
     memcpy(wc.ap.ssid, ssid, ssid_len);
     wc.ap.ssid_len       = (uint8_t)ssid_len;
     wc.ap.channel        = channel;
-    char setup_code[33]={0};
-    err=device_security_setup_ap_code(setup_code,sizeof(setup_code));
-    if(err!=ESP_OK)return err; /* Never fall back to an open network. */
-    memcpy(wc.ap.password,setup_code,32u);
-    volatile char *clear=setup_code;
-    for(unsigned i=0;i<sizeof(setup_code);++i)clear[i]=0;
+    char saved_password[64] = {0};
+    bool saved_ap_password=device_security_get_secret("ap_pass", saved_password, sizeof(saved_password)) == ESP_OK &&
+        strlen(saved_password) >= 8 && strlen(saved_password) <= 63;
+    if(saved_ap_password) {
+        memcpy(wc.ap.password, saved_password, strlen(saved_password));
+    } else {
+        char setup_code[33]={0};
+        err=device_security_setup_ap_code(setup_code,sizeof(setup_code));
+        if(err!=ESP_OK)return err; /* Never fall back to an open network. */
+        memcpy(wc.ap.password,setup_code,32u);
+        volatile char *clear=setup_code;
+        for(unsigned i=0;i<sizeof(setup_code);++i)clear[i]=0;
+    }
+    memset(saved_password, 0, sizeof(saved_password));
     wc.ap.authmode = WIFI_AUTH_WPA2_PSK;
     wc.ap.max_connection = maxconn;
 
@@ -221,4 +229,49 @@ esp_err_t wifi_link_start_ap(const wifi_link_ap_cfg_t *cfg)
 bool wifi_link_is_up(void)
 {
     return s_ap_up;
+}
+
+esp_err_t wifi_link_set_ap_password(const char *password)
+{
+    if (!password || !device_security_ready() || !device_security_configured())
+        return ESP_ERR_INVALID_ARG;
+    size_t len = strlen(password);
+    if (len < 8 || len > 63) return ESP_ERR_INVALID_ARG;
+    for (size_t i = 0; i < len; i++)
+        if ((unsigned char)password[i] < 32 || (unsigned char)password[i] > 126)
+            return ESP_ERR_INVALID_ARG;
+    if (!s_ap_up || device_security_reset_pending()) return ESP_ERR_INVALID_STATE;
+
+    wifi_mode_t mode;
+    esp_err_t err = esp_wifi_get_mode(&mode);
+    if (err != ESP_OK) return err;
+    if (mode != WIFI_MODE_AP && mode != WIFI_MODE_APSTA) return ESP_ERR_INVALID_STATE;
+
+    char previous[64] = {0};
+    bool had_previous = device_security_get_secret("ap_pass", previous, sizeof(previous)) == ESP_OK;
+    err = device_security_set_secret("ap_pass", password);
+    if (err != ESP_OK) {
+        memset(previous, 0, sizeof(previous));
+        return err;
+    }
+
+    wifi_config_t cfg = {0};
+    err = esp_wifi_get_config(WIFI_IF_AP, &cfg);
+    if (err == ESP_OK) {
+        cfg.ap.authmode = WIFI_AUTH_WPA2_PSK;
+        memset(cfg.ap.password, 0, sizeof(cfg.ap.password));
+        memcpy(cfg.ap.password, password, len);
+        /* Live AP config change disconnects associated AP clients; it does not
+         * stop the radio or alter the independent STA configuration. */
+        err = esp_wifi_set_config(WIFI_IF_AP, &cfg);
+    }
+    memset(&cfg, 0, sizeof(cfg));
+    if (err != ESP_OK) {
+        (void)device_security_set_secret("ap_pass", had_previous ? previous : "");
+        memset(previous, 0, sizeof(previous));
+        return err;
+    }
+    memset(previous, 0, sizeof(previous));
+    ESP_LOGI(TAG, "Setup AP security updated; connected AP clients were disconnected");
+    return ESP_OK;
 }
