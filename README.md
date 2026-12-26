@@ -198,6 +198,15 @@ web configuration interface and experimental MLAT capability.
 VPN and maintenance builds include additional networking
 configuration, including increased socket capacity.
 
+An ordinary `idf.py build` on a fresh checkout uses the December 20 Maintenance configuration, including MLAT timestamps, VPN web management and 24 lwIP sockets. See [standard builds and migration](docs/WIREGUARD_VALIDATION.md#standard-maintenance-build).
+
+Clean builds compile WireGuard support by default. This is a
+build capability only: the tunnel remains off until explicitly
+enabled in saved settings and valid peer and destination
+configuration is present. CI's LAN-only profile explicitly
+disables WireGuard for diagnostic coverage; VPN and maintenance
+profiles enable it.
+
 The GitHub Actions workflow builds all three profiles and
 runs the offline Python regression suite.
 

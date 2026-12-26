@@ -1,9 +1,68 @@
 # WireGuard integration validation — ESP-IDF 6.0.3
 
-No firmware build or device testing has yet been performed for this branch.
-Do not flash, merge or deploy based on static source review alone.
+The December 20 Maintenance build is the configuration reference. Hardware acceptance applies to the specific image recorded in [Production acceptance](PRODUCTION_ACCEPTANCE.md).
 
-## First builds (Windows ESP-IDF terminal)
+## Standard Maintenance build
+
+In an activated ESP-IDF 6.0.3 shell at the repository root, run:
+
+```text
+idf.py build
+python tools/validation/check_build.py standard sdkconfig build
+python tools/validation/check_release_lock.py build
+```
+
+On a fresh checkout, project defaults seed the standard Maintenance configuration.
+It includes MLAT timestamps, WireGuard, VPN web management and 24 lwIP sockets.
+Saved device settings and the existing authentication and routing checks govern runtime use.
+
+An existing resolved `sdkconfig` takes precedence over defaults. To migrate a
+standard checkout, back up its config, copy the archived December 20
+`build-acceptance-maintenance.config` to `sdkconfig`, and rebuild. Use a build
+directory configured for that file. CMake caches explicit config and defaults paths.
+For diagnostic builds use a separate config and build directory: later overlay
+files override earlier defaults when the config is generated. LAN explicitly uses
+10 sockets and disables WireGuard. VPN disables remote web management.
+The standard and Maintenance checks compare the complete resolved configuration
+and partition table against fingerprints of the accepted artifacts.
+
+The configuration drift arose because the December 20 accepted build used the
+P4, VPN and Maintenance overlays in a separate checkout. An ordinary build in
+the working checkout used its older, ignored `sdkconfig` with only repository
+defaults. Reconciliation of tracked source files did not migrate that resolved
+configuration. The resulting image lost MLAT timestamp support, VPN web
+management, and the 24-socket budget. The standard defaults now include those
+settings. CI builds the ordinary invocation and compares all 1,818 resolved
+entries with the accepted configuration. Explicit LAN and VPN overlays remain
+independent and have their own feature and socket checks.
+
+### Application-only installation
+
+For the accepted receiver, follow the preinstallation and tail-preservation
+procedure in [Production acceptance](PRODUCTION_ACCEPTANCE.md). Verify the
+device, selected OTA slot, partition layout, security state and two matching
+full-slot backups before writing. Prepare a sector-aligned application payload
+from the candidate and preserve any original bytes after its end in the last
+affected sector. In the activated shell, substitute the verified port, active
+application offset and reviewed payload in these commands:
+
+```text
+esptool --chip esp32p4 -p PORT write-flash SLOT_OFFSET reviewed-app-sectors.bin
+esptool --chip esp32p4 -p PORT read-flash SLOT_OFFSET 0x300000 slot-after.bin
+```
+
+Compare the full readback with the installation plan, then verify the running
+image identity. The generated app target uses ota_0 at 0x20000. Confirm the
+selected slot independently before choosing an address. Keep the loader,
+partition table, OTA metadata, NVS and unaffected slot bytes intact.
+
+## Explicit profile builds (Windows ESP-IDF terminal)
+
+The repository default compiles WireGuard support. The LAN-only CI overlay
+explicitly disables it for profile-specific diagnostic coverage; VPN and
+maintenance overlays enable it. Regardless of compile-time support, runtime
+activation remains off unless the saved preference is enabled and the saved
+peer keys, endpoint, tunnel address, and required Beast destination validate.
 
 Keep existing sdkconfig, sdkconfig.defaults and production build directory.
 Use a separate clean configuration and build directory for each mode. If
@@ -11,9 +70,6 @@ using local modified defaults, inspect them for conflicts first. The overlay
 targets the rev3.2 test board; repository baseline for older silicon remains.
 
 ```powershell
-git fetch origin
-git switch feature/wireguard-activation
-git pull --ff-only
 idf.py --version
 idf.py -B build-validation-lan -D SDKCONFIG=sdkconfig.validation.lan -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;tools/validation/sdkconfig.p4-v3.defaults;tools/validation/sdkconfig.lan.defaults" build
 idf.py -B build-validation-vpn -D SDKCONFIG=sdkconfig.validation.vpn -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;tools/validation/sdkconfig.p4-v3.defaults;tools/validation/sdkconfig.vpn.defaults" build
@@ -24,8 +80,7 @@ Review resolved configs: target esp32p4, REV_MIN_FULL=301, 16 MB flash,
 USB DMA PSRAM, balanced USB FIFO and sample-count timing. Verify secure boot, flash encryption and anti-rollback remain disabled in these profiles.
 Verify the VPN compile commands include ESP_IDF_LWIP_HOOK_FILENAME on lwIP
 sources and map contains adsbin_ip4_route_src/adsbin_ip4_input. Verify actual
-compiled lwIP submodule and WireGuard component revision; dependency lock
-is generated locally. Check all warnings and firmware size vs 3 MiB slot.
+compiled lwIP submodule and WireGuard component revision; verify the checked-in dependency lock. Check all warnings and firmware size vs 3 MiB slot.
 Confirm no web firmware routes are registered.
 
 ## Security gates before off-site deployment
@@ -67,9 +122,9 @@ ADSB-Remote test bridge and PiAware instance after local receiver validation.
 
 ## Automated compile gate
 
-The remote-build workflow now targets feature/wireguard-activation and relevant
-pull requests to main using the ESP-IDF 6.0.3 container. Three independent jobs
-build the same bench overlays and check resolved settings, application size,
+The remote-build workflow targets main and relevant pull requests using the
+ESP-IDF 6.0.3 container. Four matrix jobs build the standard configuration and
+the three explicit profiles and check resolved settings, application size,
 and VPN hook compilation/map presence. No credentials, signing keys, flashing
 or deployment. This gate does not establish runtime routing safety. Container
 availability and dependency resolution are themselves subject to the first run.

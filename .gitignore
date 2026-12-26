@@ -30,7 +30,15 @@ components/web_ui/*.pem
 /*.pem
 /build-validation-*/
 /build-production-*/
+/build-ci-*/
+/build-codex-*/
 /sdkconfig.validation.*
+/sdkconfig.codex.*
+/ota*-backup*.bin
+/ota*-expected.bin
+/ota*-install.bin
+/ota*-readback.bin
+/kat-local/
 
 
 # Local bench captures, device exports and deployment credentials.

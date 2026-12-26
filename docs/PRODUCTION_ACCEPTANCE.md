@@ -184,3 +184,15 @@ No sustained memory decline or forwarding loss was observed in the detailed wind
 - No further hardware testing, firmware change, rebuild, reflash or release is required for this closeout. Preserve private evidence and recovery copies. Future installations still require their own review and applicable gates.
 
 The published `v1.0.0` tag and its application archive remain distinct from this locally built post-release Maintenance image. This record supports only the tested ground receiver deployment; it is not aviation safety certification.
+
+## December 26 AP password and Maintenance restoration acceptance
+
+The operator reported successful startup and all seven hardware functional checks passing for the application-only installation. The reported checks include password replacement, iPhone AP connectivity, continuous receiver services, reboot persistence, and rejection of the previous AP password. The AP password implementation uses authenticated management and retains the device-generated credential until changed.
+
+| Evidence | SHA-256 |
+|---|---|
+| Installed candidate application, 1,257,920 bytes | `27e145f80b796fab4759de39b92ef41f3838294a80cc28b0f39a6aaceb47bc4c` |
+| Two matching prior full-slot backups | `60a1051aeddc98893bf2f92a7198d37daa369c6796c12e32c1b614971869fbc7` |
+| Expected full slot and post-install readback | `f3c06a4cad04fb9c1d501072ed3148326281db79a60fa9358b9bc3cc5adf6d67` |
+
+The local binary hashes were checked against the retained artifacts. The startup and functional results are operator-reported. This acceptance applies to this candidate and receiver, with the December 20 Maintenance configuration restored. No credentials, raw captures, or backup images are included in the repository.

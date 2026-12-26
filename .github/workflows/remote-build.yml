@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [lan, vpn, maintenance]
+        mode: [standard, lan, vpn, maintenance]
     container:
       image: espressif/idf:v6.0.3
     steps:
@@ -87,6 +87,12 @@ jobs:
           idf.py --version
           git -C "$IDF_PATH" rev-parse HEAD
           git -C "$IDF_PATH/components/lwip/lwip" rev-parse HEAD
+          if [[ "$MODE" == standard ]]; then
+            idf.py build
+            python tools/validation/check_release_lock.py build
+            python tools/validation/check_build.py standard sdkconfig build
+            exit 0
+          fi
           defaults="sdkconfig.defaults;tools/validation/sdkconfig.p4-v3.defaults"
           case "$MODE" in
             lan) defaults="$defaults;tools/validation/sdkconfig.lan.defaults" ;;

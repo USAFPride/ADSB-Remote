@@ -53,6 +53,12 @@ CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y
 # (the esp-hosted SDIO transport) rather than the EPPP/UART one. This symbol is
 # stable across versions; still verify it survives reconfigure:
 CONFIG_ESP_WIFI_REMOTE_LIBRARY_HOSTED=y
+# Compile WireGuard support in clean builds. Runtime activation still requires
+# an enabled saved preference and valid saved VPN configuration.
+CONFIG_ADSBIN_REMOTE_WIREGUARD=y
+CONFIG_ADSBIN_WG_REMOTE_WEB=y
+CONFIG_ADSBIN_MLAT_EXPERIMENTAL=y
+CONFIG_LWIP_MAX_SOCKETS=24
 #
 # Slave target = ESP32-C6. RESOLVED (verified after reconfigure 2026-06-09): the
 # esp_hosted Kconfig defaults already select the C6 once HOSTED is enabled above
