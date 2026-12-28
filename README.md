@@ -151,13 +151,13 @@ The initial dependency resolution requires network access.
 
 ### Version 1.0.1 installation and recovery
 
-Use the [validated profile builds and recovery gates](docs/HARDWARE_VALIDATION.md) for maintenance. Use the [v1.0.1 release notes](docs/RELEASE_1_0_1.md) and [validated profile builds and recovery gates](docs/HARDWARE_VALIDATION.md) for maintenance. Keep each release artifact separate from hardware acceptance records. A checkout of main is not a verified installation or rollback image. No device operation is authorized by these instructions. Verify the selected slot, complete rollback copy, bootloader and partition layout before considering any application replacement. A physical factory reset destroys credentials.
+Use the [v1.0.1 release notes](docs/RELEASE_1_0_1.md) and [validated profile builds and recovery gates](docs/HARDWARE_VALIDATION.md). Releases provide source and documentation; users build their chosen profile with ESP-IDF 6.0.3. Keep build outputs separate from hardware acceptance records. A checkout of main is not a verified installation or rollback image. No device operation is authorized by these instructions. Verify the selected slot, complete rollback copy, bootloader and partition layout before considering any application replacement. A physical factory reset destroys credentials.
 
-The v1.0.1 downloadable firmware packages and checksums are documented in [the release notes](docs/RELEASE_1_0_1.md). Newly built release binaries are not the December 28 hardware-accepted application.
+The December 28 hardware-accepted Maintenance application is recorded separately from binaries built by users from the v1.0.1 source.
 
 ### Standard build
 
-Open an ESP-IDF terminal in the repository root.
+Open an ESP-IDF 6.0.3 terminal in the repository root. Select the desired LAN, VPN or Maintenance profile using the validated build procedure in [WireGuard validation](docs/WIREGUARD_VALIDATION.md).
 
 ```shell
 idf.py --version
