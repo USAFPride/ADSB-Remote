@@ -1,5 +1,12 @@
 # ADSB-Remote changelog
 
+## 1.0.1 ? December 28, 2026
+
+- Use `ADSBin!!` as the WPA2 setup AP password on fresh installations and factory resets; preserve saved and legacy generated AP passwords on upgrades.
+- Warn authenticated dashboard users while the default AP password is active, with a direct link to System > Security. Password changes remain optional during setup.
+- Record the December 28 hardware acceptance results. Fresh-installation and factory-reset behavior passed automated regression coverage but remains untested on production hardware.
+- Retain existing Maintenance, WireGuard, remote web management, Beast forwarding and MLAT behavior.
+
 ## Unreleased
 
 - Simplify the single 1090 MHz receiver and aircraft table. The map retains position filtering, age, relative geometry and altitude type.
