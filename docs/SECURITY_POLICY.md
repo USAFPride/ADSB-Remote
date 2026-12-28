@@ -1,5 +1,11 @@
 # Security policy and development constraints
 
+New installations and physical factory resets use the published WPA2 setup AP
+password `ADSBin!!`. Change it promptly in authenticated System > Security;
+setup does not require the change. The dashboard warns whenever this default
+is active. Existing encrypted AP passwords and legacy generated credentials
+survive firmware upgrades. AP and administrator passwords remain independent.
+
 ## Maintenance advisory review
 
 At main `9fa1567f`, the [lock](../dependencies.lock) and [historical link inventory](../THIRD_PARTY.md#pr-31-profile-inventory) support the following limited assessment.

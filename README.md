@@ -236,9 +236,16 @@ The receiver stores runtime preferences in persistent
 device storage. Sensitive credential handling is provided
 by the device security component.
 
+New installations and factory resets use the WPA2 setup AP password
+`ADSBin!!`. Create an independent administrator password, then change the AP
+password promptly through **System → Security**. Setup remains available if
+you defer the change. The authenticated dashboard warns while the default is
+active. Firmware upgrades retain existing AP passwords, including legacy
+generated credentials.
+
 The authenticated **System → Security** page can set or
 generate a WPA2 password for the setup access point. The
-password is stored in the encrypted credential vault and
+saved passwords are stored in the encrypted credential vault and
 restored at boot. Applying a replacement disconnects clients
 currently using the setup AP; station Wi-Fi and receiver
 services continue running. See the

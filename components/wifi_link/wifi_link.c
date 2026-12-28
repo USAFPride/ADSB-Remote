@@ -195,8 +195,9 @@ esp_err_t wifi_link_start_ap(const wifi_link_ap_cfg_t *cfg)
     } else {
         char setup_code[33]={0};
         err=device_security_setup_ap_code(setup_code,sizeof(setup_code));
-        if(err!=ESP_OK)return err; /* Never fall back to an open network. */
-        memcpy(wc.ap.password,setup_code,32u);
+        if(err==ESP_OK) memcpy(wc.ap.password,setup_code,32u);
+        else if(err==ESP_ERR_NOT_FOUND) memcpy(wc.ap.password,"ADSBin!!",sizeof("ADSBin!!")-1u);
+        else return err; /* Do not mask storage failures. */
         volatile char *clear=setup_code;
         for(unsigned i=0;i<sizeof(setup_code);++i)clear[i]=0;
     }

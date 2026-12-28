@@ -24,6 +24,7 @@ input,select{width:100%;background:#0c1422;color:#fff;border:1px solid #394962;b
 input:focus{outline:2px solid #5687c3}button.primary{background:#3176bf;color:white;border:0;border-radius:9px;padding:13px 18px;font-weight:700;cursor:pointer}
 button.primary:disabled{background:#334054;cursor:not-allowed}
 .notice{border-left:3px solid #d4ad55;background:#29251d;padding:12px 16px;margin:14px 0;font-size:13px;line-height:1.6}
+.security-warning{border:2px solid #e6be68;background:#40351e;padding:16px 20px;margin-bottom:20px;border-radius:10px;line-height:1.5}.security-warning a{color:#fff;font-weight:700}
 .actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
 pre{overflow:auto;color:#91cfbb;font-size:12px;line-height:1.6}section[hidden]{display:none}
 .aircraft-table{width:100%;border-collapse:collapse;font-size:14px}
@@ -50,6 +51,7 @@ footer{margin-top:25px;color:#7588a4;font-size:12px}[hidden]{display:none!import
 <button class="active" data-tab="dashboard">Dashboard</button><button data-tab="map">Map</button><button data-tab="network">Network</button><button data-tab="vpn">VPN</button><button data-tab="receiver">Receiver</button><button data-tab="security">Security</button><button data-tab="system">System</button><button id="logout" type="button">Logout</button>
 </nav>
 <section id="dashboard">
+<div id="defaultApWarning" class="security-warning" role="alert" hidden><strong>Security warning: the setup Wi-Fi uses the factory password ADSBin!!.</strong> Anyone who knows this published password may join the AP when in range. Change it soon in <a href="#security" id="defaultApSecurityLink">System &rarr; Security</a>. You can complete setup first.</div>
 <div class="panel operational-panel">
 <div class="operational-heading"><h2>ADSB-Remote</h2><span id="overallHealth" class="state">Checking…</span></div>
 <div class="operational-grid">
@@ -207,13 +209,14 @@ function showAuth(configured,msg='') {
   $('loggingNotice').textContent='';$('loggingMode').value='Normal';
   systemDiagData=null;$('systemDownload').disabled=true;$('systemDiagOut').textContent='Select Refresh diagnostics.';$('systemReboot').disabled=false;$('systemRebootNotice').textContent='';
  authenticated=false;
+ $('defaultApWarning').hidden=true;
  resetMessageRates();
  resetAircraftMap();
  if(polling){clearInterval(polling);polling=null;}
  setupMode=!configured;
  $('app').hidden=true;$('authGate').hidden=false;
  $('authTitle').textContent=setupMode?'Initialize ADSB-Remote':'ADSB-Remote login';
- $('authHelp').textContent=setupMode?'Create an administrator password (12–63 printable ASCII characters). The setup AP is protected; HTTP traffic is unencrypted.':'Enter your device password. Use trusted local networks only.';
+ $('authHelp').textContent=setupMode?'Create an administrator password (12–63 printable ASCII characters). The setup AP uses the factory password ADSBin!!. Change the AP password in System → Security as soon as you log in. You can finish setup without changing it. HTTP traffic is unencrypted.':'Enter your device password. Use trusted local networks only.';
  $('authConfirmRow').hidden=!setupMode;
  $('authConfirm').required=setupMode;
  $('authPass').autocomplete=setupMode?'new-password':'current-password';
@@ -239,6 +242,7 @@ async function loadApPassword(){
   const r=await fetch('/api/security/ap-password',{method:'GET',cache:'no-store'});
   if(!r.ok)throw Error('HTTP '+r.status);
   const d=await r.json();$('apPassword').value=d.password||'';$('apPassword').dataset.generate='0';
+  $('defaultApWarning').hidden=!d.default_password;
  }catch(e){$('apPasswordMessage').textContent='Saved AP password is unavailable.';}
 }
 async function authState(){
@@ -310,6 +314,7 @@ $('apPasswordSave').addEventListener('click',async()=>{
  try{
   const result=await authPost('/api/security/ap-password',generate?{generate:true}:{password:input.value});
   input.value=result.password;input.type='password';input.dataset.generate='0';$('apPasswordShow').textContent='Show';
+  $('defaultApWarning').hidden=!result.default_password;
   $('apPasswordMessage').textContent='Password applied. Save it now; connected AP clients were disconnected.';
  }catch(e){$('apPasswordMessage').textContent=e.message;}
  finally{$('apPasswordSave').disabled=false;}
@@ -319,6 +324,7 @@ document.querySelectorAll('nav button[data-tab]').forEach(button=>button.addEven
   document.querySelectorAll('#app section').forEach(s=>s.hidden=s.id!==button.dataset.tab);
   if(button.dataset.tab==='map'){clearAircraftMapSnapshot();refreshMapOrigin().then(()=>refreshAircraft());}else{clearMapRadar();}
 }));
+$('defaultApSecurityLink').addEventListener('click',e=>{e.preventDefault();document.querySelector('nav button[data-tab="security"]').click();$('security').scrollIntoView({block:'start'});});
 $('loggingApply').addEventListener('click',async()=>{
  if(!authenticated)return;
  const session=mapSession,mode=$('loggingMode').value;

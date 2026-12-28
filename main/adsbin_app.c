@@ -713,9 +713,18 @@ static void status_console_task(void *arg)
                 line[len] = '\0';
                 if(strcmp(line,"+APCODE")==0){
                     char code[33]={0};
-                    if(device_security_setup_ap_code(code,sizeof(code))==ESP_OK)
+                    char saved[64]={0};
+                    if(device_security_get_secret("ap_pass",saved,sizeof(saved))==ESP_OK && saved[0])
+                        printf("Setup AP password is managed in System > Security\n");
+                    else {
+                    esp_err_t ap_err=device_security_setup_ap_code(code,sizeof(code));
+                    if(ap_err==ESP_OK)
                         printf("Physical setup AP credential: %s\n",code);
+                    else if(ap_err==ESP_ERR_NOT_FOUND)
+                        printf("Factory setup AP credential: ADSBin!!\n");
                     else printf("Setup AP credential unavailable\n");
+                    }
+                    memset(saved,0,sizeof(saved));
                     volatile char *v=code;
                     for(unsigned i=0;i<sizeof(code);++i)v[i]=0;
                 }else console_handle_line(line);

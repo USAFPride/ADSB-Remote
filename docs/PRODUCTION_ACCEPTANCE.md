@@ -1,6 +1,6 @@
 # Production acceptance
 
-The release uses a random per-device WPA2 setup AP credential. Obtain it locally by sending +APCODE over the physical UART. Do not include its output in support logs. Existing administration and upstream network credentials are preserved. Factory reset regenerates the setup credential. HTTP management remains trusted-network only; WireGuard protects the configured remote route. The reversible AES-GCM vault does not protect against physical flash extraction. Hardware-backed encryption and secure boot are deferred under the accepted threat model; no eFuse programming is performed.
+The historical release used a random per-device WPA2 setup AP credential. Updated firmware retains that credential on upgrade; new installations and factory resets use `ADSBin!!` until changed in authenticated System > Security. The physical +APCODE command still retrieves an unsaved legacy generated credential. Do not include its output in support logs. Existing administration and upstream network credentials are preserved. HTTP management remains trusted-network only; WireGuard protects the configured remote route. The reversible AES-GCM vault does not protect against physical flash extraction. Hardware-backed encryption and secure boot are deferred under the accepted threat model; no eFuse programming is performed.
 
 ## Hardware gates
 
@@ -196,3 +196,19 @@ The operator reported successful startup and all seven hardware functional check
 | Expected full slot and post-install readback | `f3c06a4cad04fb9c1d501072ed3148326281db79a60fa9358b9bc3cc5adf6d67` |
 
 The local binary hashes were checked against the retained artifacts. The startup and functional results are operator-reported. This acceptance applies to this candidate and receiver, with the December 20 Maintenance configuration restored. No credentials, raw captures, or backup images are included in the repository.
+
+
+## December 28 default setup AP password acceptance
+
+The operator reported that all ten functional hardware acceptance checks passed for the Maintenance application-only installation. Coverage included full-slot readback verification, startup validation, AP password persistence and the default-password dashboard warning, iPhone connectivity, local and WireGuard dashboard access, Beast forwarding, MLAT synchronization, and USB stability. USB operated at 1,999,994 samples/sec with zero drops.
+
+| Evidence | Result |
+|---|---|
+| Application SHA-256 | `F7614A1293C2DBC3398F9BE117CA3F9B0CB5CF19F603431FD86DE410A734B0F0` |
+| Installation payload SHA-256 | `87682CB980A349C53387BB352EDAA5F1E0236CFA30D3B81A8B8FD0C03542705E` |
+| Expected and verified full-slot SHA-256 | `28EB4A5987160974A8624BF2E303F88E511E921C76A7A85765DE0C07EF0597AF` |
+| Firmware compile time | Dec 28 2026 09:43:22 |
+| ELF SHA-256 prefix | `63a542c2f` |
+| USB sample rate and drops | 1,999,994 samples/sec; zero drops |
+
+Fresh installation and physical factory-reset behavior are covered by automated regression tests. Neither was hardware-tested on the production receiver. Existing deferred soak, recovery, and factory C6 findings remain in force.

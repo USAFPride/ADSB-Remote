@@ -10,6 +10,7 @@
 #include "remote_wireguard.h"
 #include "wifi_link.h"
 #include "esp_netif.h"
+#include "esp_wifi.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -455,11 +456,16 @@ static esp_err_t ap_password(httpd_req_t *r) {
     if(r->method==HTTP_GET) {
         if(!web_auth_require(r)) return ESP_OK;
         char pass[64]={0};
-        esp_err_t err=device_security_get_secret("ap_pass",pass,sizeof(pass));
+        wifi_config_t ap_config={0};
+        esp_err_t err=esp_wifi_get_config(WIFI_IF_AP,&ap_config);
+        if(err==ESP_OK) memcpy(pass,ap_config.ap.password,sizeof(pass));
+        clear_secret(&ap_config,sizeof(ap_config));
+        if(err!=ESP_OK) return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"AP password unavailable");
         cJSON *response=cJSON_CreateObject();
         if(!response) {clear_secret(pass,sizeof(pass));return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory");}
-        bool configured=err==ESP_OK && pass[0]!=0;
+        bool configured=pass[0]!=0;
         cJSON_AddBoolToObject(response,"configured",configured);
+        cJSON_AddBoolToObject(response,"default_password",strcmp(pass,"ADSBin!!")==0);
         if(configured)cJSON_AddStringToObject(response,"password",pass);
         clear_secret(pass,sizeof(pass));
         char *out=cJSON_PrintUnformatted(response);cJSON_Delete(response);
@@ -499,6 +505,7 @@ static esp_err_t ap_password(httpd_req_t *r) {
     cJSON *response=cJSON_CreateObject();
     if(!response) {clear_secret(generated,sizeof(generated));clear_secret(selected,sizeof(selected));return httpd_resp_send_err(r,HTTPD_500_INTERNAL_SERVER_ERROR,"Out of memory");}
     cJSON_AddBoolToObject(response,"saved",true);
+    cJSON_AddBoolToObject(response,"default_password",strcmp(selected,"ADSBin!!")==0);
     cJSON_AddStringToObject(response,"password",selected);
     char *out=cJSON_PrintUnformatted(response);
     cJSON_Delete(response);
