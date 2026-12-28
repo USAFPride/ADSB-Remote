@@ -4,7 +4,7 @@
 
 A dedicated, low-power, ESP32-based ground receiver using a software-defined radio (SDR) for 1090 MHz Mode S and ADS-B reception, with Beast TCP forwarding, optional WireGuard transport, MLAT support and remote management without requiring a general-purpose computer at the antenna location.
 
-Formerly **ADSBin**. Version 1.0.0 is the initial ADSB-Remote production release. Existing configuration keys, setup network names, protocol identifiers and the adsbin.bin and adsbin.elf filenames remain compatible. This project retains the original ADSBin and Novabox.Works attribution.
+Formerly **ADSBin**. Version 1.0.1 is the current release; [v1.0.0](docs/RELEASE_1_0_0.md) was the initial production release. Existing configuration keys, setup network names, protocol identifiers and the adsbin.bin and adsbin.elf filenames remain compatible. This project retains the original ADSBin and Novabox.Works attribution.
 
 [Release notes](docs/RELEASE_1_0_0.md) · [Change history](CHANGELOG.md) · [Development roadmap](docs/DEVELOPMENT_ROADMAP.md)
 
@@ -149,9 +149,11 @@ remote Wi-Fi, cJSON and WireGuard.
 
 The initial dependency resolution requires network access.
 
-### Version 1.0.0 installation and recovery
+### Version 1.0.1 installation and recovery
 
-Use the [validated profile builds and recovery gates](docs/HARDWARE_VALIDATION.md) for maintenance. Keep the [published release](docs/RELEASE_1_0_0.md) separate from the [subsequent source cleanup](docs/LEGACY_REMOVAL.md). A checkout of main is not a verified installation or rollback image. No device operation is authorized by these instructions. Verify the selected slot, complete rollback copy, bootloader and partition layout before considering any application replacement. A physical factory reset destroys credentials.
+Use the [validated profile builds and recovery gates](docs/HARDWARE_VALIDATION.md) for maintenance. Use the [v1.0.1 release notes](docs/RELEASE_1_0_1.md) and [validated profile builds and recovery gates](docs/HARDWARE_VALIDATION.md) for maintenance. Keep each release artifact separate from hardware acceptance records. A checkout of main is not a verified installation or rollback image. No device operation is authorized by these instructions. Verify the selected slot, complete rollback copy, bootloader and partition layout before considering any application replacement. A physical factory reset destroys credentials.
+
+The v1.0.1 downloadable firmware packages and checksums are documented in [the release notes](docs/RELEASE_1_0_1.md). Newly built release binaries are not the December 28 hardware-accepted application.
 
 ### Standard build
 
@@ -459,7 +461,7 @@ ADSB-Remote/
 
 The operator reported 23 hours of RC2 operation without reboot, with all expected services operational. The monitoring record is incomplete. This establishes neither a measured 24-hour interval nor hardware acceptance of the newly branded images. See the [evidence record](docs/PRODUCTION_ACCEPTANCE.md#release-evidence-for-v100).
 
-Keep the factory ESP32-C6 firmware. The startup version warning remains an accepted unresolved limitation. The v1.0.0 release covers only ESP32-P4 LAN, VPN and maintenance profiles.
+Keep the factory ESP32-C6 firmware. The startup version warning remains an accepted unresolved limitation. The v1.0.1 release covers ESP32-P4 LAN, VPN and Maintenance profiles.
 
 ## License and attribution
 
