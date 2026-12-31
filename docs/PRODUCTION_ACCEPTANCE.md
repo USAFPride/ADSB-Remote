@@ -212,3 +212,9 @@ The operator reported that all ten functional hardware acceptance checks passed 
 | USB sample rate and drops | 1,999,994 samples/sec; zero drops |
 
 Fresh installation and physical factory-reset behavior are covered by automated regression tests. Neither was hardware-tested on the production receiver. Existing deferred soak, recovery, and factory C6 findings remain in force.
+
+## December 31 remote field validation
+
+The operator reported successful operation at a geographically separate site, including WireGuard connectivity, authenticated remote administration and FlightAware MLAT synchronization after correcting the registered antenna location and elevation in My ADS-B. The dedicated DietPi bridge and PiAware relay had no explicit geographic environment settings in the reported inspection; no DietPi location changes were required for this configuration.
+
+This is an operator-reported functional field observation, not a new image acceptance or continuous synchronization measurement. The exact running image digest and observation duration were not supplied for this field test. Other feeding services and centralized Ultrafeeder MLAT were not field-tested. No deployment coordinates, endpoints or credentials are recorded. See [receiver location and MLAT](REMOTE_RECEIVER.md#receiver-location-and-mlat).
