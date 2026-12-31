@@ -58,6 +58,47 @@ supported local management interface:
 Do not compile deployment credentials or endpoint addresses
 into firmware defaults.
 
+## Receiver location and MLAT
+
+The receiver's configured latitude, longitude and elevation are local settings; the forwarded Beast stream does not automatically communicate them to downstream services. Configure the physical antenna location, not the feeder host or VPN endpoint. Follow the service's elevation units and reference (above mean sea level versus above ground). Update all applicable settings after relocation.
+
+### Ultrafeeder integration and limitations
+
+| Deployment | Configuration |
+|---|---|
+| Single receiver, ADS-B only | Configure Beast input and applicable station location. |
+| Single receiver with MLAT | Configure antenna coordinates, elevation and MLAT clients. |
+| Local and remote receivers, ADS-B only | Additional Beast input may suffice, subject to service rules and station attribution. |
+| Local and remote receivers with MLAT | Preserve independent timestamp streams, locations and identities; additional containers may be required. |
+| Multiple remote receivers with MLAT | Dedicated receiver-specific feeder configurations are recommended. |
+
+For a dedicated Ultrafeeder instance, configure its receiver location using the upstream location settings. When using one instance for multiple sites, Ultrafeeder supports per-MLAT-client overrides: `input_connect` (receiver-specific source), `input_type` (data format), `lat`, `lon`, `alt` and `uuid` (receiver identity). Do not overwrite the home receiver's coordinates or use a merged timestamp stream as an MLAT input. Consult the [upstream configuration reference](https://github.com/sdr-enthusiasts/docker-adsb-ultrafeeder#mlat-configuration) for syntax, defaults and units.
+
+**Upstream limitation:** Ultrafeeder's [MLAT troubleshooting guidance](https://github.com/sdr-enthusiasts/docker-adsb-ultrafeeder#mlat-troubleshooting) recommends running MLAT at the remote station rather than on a centralized instance. Centralized PiAware processing over WireGuard has worked in an ADSB-Remote field deployment, but this does not establish compatibility with other MLAT services. A separate receiver-specific Ultrafeeder container may help isolate streams and settings, but does not remove the upstream remote-processing limitation. If synchronization fails, consult upstream guidance; station-local MLAT processing may require additional equipment.
+
+### Feeding service considerations
+
+| Service | Location configuration | MLAT guidance |
+|---|---|---|
+| FlightAware | My ADS-B receiver site settings | Remote field-tested with dedicated PiAware relay |
+| FlightRadar24 | Registered receiver station | Disable MLAT in multi-aggregator deployments |
+| ADS-B Exchange | Ultrafeeder / MLAT client | Receiver-specific configuration |
+| Airplanes.live | Ultrafeeder / MLAT client | Receiver-specific configuration |
+| ADSB.fi | Ultrafeeder / MLAT client | Receiver-specific configuration |
+| ADSB.lol | Ultrafeeder / MLAT client | Receiver-specific configuration |
+| Planespotters.net | Ultrafeeder / MLAT client | Receiver-specific configuration |
+| The Air Traffic | Ultrafeeder / MLAT client | Receiver-specific configuration |
+| AirNav Radar | Service-specific feeder | Follow upstream requirements |
+| Plane.Watch | Service-specific feeder | Follow upstream requirements |
+
+Only FlightAware remote MLAT has been field-validated with ADSB-Remote. Other entries are configuration guidance, not tested integrations; consult current service instructions.
+
+The SDR Enthusiasts Ultrafeeder documentation requests that FR24 MLAT remain disabled when feeding multiple aggregators, attributing this request to FR24. Its containerized FR24 setup disables MLAT by default. For FR24Feed, keep `mlat="no"` and `mlat-without-gps="no"` in applicable multi-aggregator configurations. Ordinary ADS-B forwarding remains available. This guidance is based on the [upstream Ultrafeeder troubleshooting documentation](https://github.com/sdr-enthusiasts/docker-adsb-ultrafeeder#mlat-troubleshooting), not an independently verified direct FR24 policy statement.
+
+Never combine measurements from independent receiver clocks into one MLAT input. Calculated MLAT positions may be consolidated for local visualization but must not be forwarded as original receiver measurements.
+
+If ADS-B reception works but MLAT does not synchronize, check the antenna location and elevation, station identity, independent Beast stream, timestamp integrity, connectivity and available aircraft activity. In the tested dedicated PiAware relay deployment, correcting the FlightAware site location was sufficient; no DietPi location change was required. See [remote field validation](PRODUCTION_ACCEPTANCE.md#december-31-remote-field-validation).
+
 ## Transport security
 
 Beast TCP does not inherently provide encrypted transport.
