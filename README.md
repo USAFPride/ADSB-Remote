@@ -323,6 +323,12 @@ The antenna reference location is configured manually.
 Global CPR decoding does not require a receiver reference;
 local CPR and receiver-relative geometry use one when available.
 
+### Remote receiver location and MLAT
+
+Latitude, longitude and elevation configured in ADSB-Remote are not automatically propagated to downstream feeding services through Beast TCP. Configure the physical antenna location independently in each applicable feeder or service account, not the location of the feeder server or VPN endpoint. Update these settings when relocating the receiver, using each service's required elevation units and reference.
+
+If using MLAT, additional Ultrafeeder configuration and potentially additional containers are required, especially when an existing receiver is at a different location. See [remote receiver location and MLAT deployment](docs/REMOTE_RECEIVER.md#receiver-location-and-mlat).
+
 MLAT support remains experimental. A successful firmware
 build or a connected Beast stream is not sufficient evidence
 of MLAT qualification.
